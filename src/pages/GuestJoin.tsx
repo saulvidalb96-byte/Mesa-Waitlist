@@ -65,7 +65,7 @@ export default function GuestJoin() {
             <p className="small">Larger group? Please see the host stand.</p>
             <label className="row small" style={{ marginTop: 14, alignItems: "flex-start" }}>
               <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ width: 20, height: 20, marginTop: 1, accentColor: "var(--brand)" }} />
-              <span>Text me about my table from {info.name}. Up to 3 messages per visit. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. <a className="linkish" href={`/terms/${slug}`} target="_blank" rel="noopener">Privacy &amp; SMS terms</a></span>
+              <span>Text me about my table from {info.name}. Up to 3 messages per visit. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. <a className="linkish" href={`/terms/${slug}`} target="_blank" rel="noopener">Terms</a> · <a className="linkish" href={`/privacy/${slug}`} target="_blank" rel="noopener">Privacy</a></span>
             </label>
             <div className="err">{err}</div>
             <button className="btn primary block" disabled={busy}>{busy ? "Adding you…" : "Join waitlist"}</button>

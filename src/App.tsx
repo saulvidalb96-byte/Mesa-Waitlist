@@ -10,7 +10,7 @@ import Board from "./pages/Board";
 import Settings from "./pages/Settings";
 import GuestStatus from "./pages/GuestStatus";
 import GuestJoin from "./pages/GuestJoin";
-import Terms from "./pages/Terms";
+import Terms, { Privacy } from "./pages/Terms";
 
 export const APP_NAME = "Mesa";
 
@@ -38,6 +38,8 @@ export default function App() {
       <Route path="/join/:slug" element={<GuestJoin />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/terms/:slug" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/privacy/:slug" element={<Privacy />} />
       <Route path="/*" element={<Staff />} />
     </Routes>
   );
