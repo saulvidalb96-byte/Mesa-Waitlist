@@ -81,6 +81,7 @@ export function PartyForm({ business, party, onSave, onClose }: {
   const [seat, setSeat] = useState(party?.seat || business.seat_options[0] || "Any");
   const [tags, setTags] = useState<string[]>(party?.tags || []);
   const [notes, setNotes] = useState(party?.notes || "");
+  const [consent, setConsent] = useState(Boolean(party?.phone));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -89,6 +90,7 @@ export function PartyForm({ business, party, onSave, onClose }: {
     if (!name.trim()) return setErr("Add a name for the party.");
     const e164 = toE164(phone);
     if (e164 === "invalid") return setErr("That phone number looks short — use 10 digits, or leave it blank.");
+    if (e164 && !consent) return setErr("Ask the guest if we can text them, then check the box — or leave the phone blank.");
     const finalSize = size === 10 && bigSize ? Math.min(99, Math.max(10, parseInt(bigSize) || 10)) : size;
     setBusy(true);
     const ok = await onSave({ name: name.trim(), phone: e164, size: finalSize, quote_min: quote, seat, tags, notes: notes.trim() || null });
@@ -104,6 +106,15 @@ export function PartyForm({ business, party, onSave, onClose }: {
         <label className="f" htmlFor="pp">Mobile (for text alerts)</label>
         <input id="pp" className="in" type="tel" inputMode="tel" placeholder="(360) 555-0123" maxLength={20}
           value={phone} onChange={e => setPhone(e.target.value)} onBlur={() => toE164(phone)?.startsWith("+1") && setPhone(fmtPhone(phone))} />
+        {phone.trim() !== "" && (
+          <label className="switch" style={{ marginTop: 8, alignItems: "flex-start" }}>
+            <span className="small" style={{ color: "var(--ink)" }}>
+              <b>Guest agreed to texts</b><br />
+              Ask: "Can we text you when your table is ready? Message and data rates may apply, and you can reply STOP anytime."
+            </span>
+            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+          </label>
+        )}
         <label className="f">Party size</label>
         <Chips options={SIZES} value={size} onChange={setSize} label={v => (v === 10 ? "10+" : String(v))} />
         {size === 10 && (
