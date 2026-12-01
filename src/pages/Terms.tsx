@@ -89,7 +89,7 @@ export default function Terms() {
         <ul style={{ paddingLeft: 20, margin: "6px 0" }}>
           <li><b>Program name:</b> {program}.</li>
           <li><b>Description:</b> {who} sends text messages to guests who join our waitlist, to confirm they're on the list and to tell them when their table is ready.</li>
-          <li><b>How you opt in:</b> by agreeing when our host asks, "Can we text you when your table is ready? Message and data rates may apply, and you can reply STOP anytime," and giving your mobile number.</li>
+          <li><b>How you opt in:</b> by agreeing when our host asks, "Would you like a text from {who} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help," and giving your mobile number.</li>
           <li><b>Message frequency:</b> varies; up to 3 messages per waitlist visit.</li>
           <li><b>Message and data rates may apply.</b></li>
           <li><b>Opt out:</b> reply <b>STOP</b> at any time. You'll receive one final message confirming you've been unsubscribed.</li>

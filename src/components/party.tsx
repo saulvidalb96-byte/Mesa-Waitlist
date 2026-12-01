@@ -110,7 +110,7 @@ export function PartyForm({ business, party, onSave, onClose }: {
           <label className="switch" style={{ marginTop: 8, alignItems: "flex-start" }}>
             <span className="small" style={{ color: "var(--ink)" }}>
               <b>Guest agreed to texts</b><br />
-              Ask: "Can we text you when your table is ready? Message and data rates may apply, and you can reply STOP anytime."
+              Ask: "Would you like a text from {business.name} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."
             </span>
             <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           </label>
