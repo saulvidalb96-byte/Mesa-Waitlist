@@ -8,6 +8,10 @@ export interface Business {
   brand_color: string;
   sms_ready: string;
   sms_added: string;
+  sms_res_confirm?: string;
+  sms_res_reminder?: string;
+  res_duration_min?: number;
+  timezone?: string;
   self_checkin: boolean;
   seat_options: string[];
   quote_options: number[];
@@ -30,12 +34,52 @@ export interface Party {
   tags: string[];
   notes: string | null;
   status: Status;
-  source: "host" | "guest";
+  source: "host" | "guest" | "reservation";
   public_token: string;
   added_at: string;
   notified_at: string | null;
   seated_at: string | null;
   removed_at: string | null;
+  table_id?: string | null;
+  cleared_at?: string | null;
+  reservation_id?: string | null;
+}
+
+export type Shape = "round" | "square" | "rect" | "booth" | "bar";
+
+export interface DiningTable {
+  id: string;
+  business_id: string;
+  label: string;
+  seats: number;
+  shape: Shape;
+  section: string | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  needs_bussing: boolean;
+}
+
+export type ResStatus = "booked" | "arrived" | "seated" | "cancelled" | "noshow";
+
+export interface Reservation {
+  id: string;
+  business_id: string;
+  name: string;
+  phone: string | null;
+  size: number;
+  starts_at: string;
+  duration_min: number;
+  table_id: string | null;
+  notes: string | null;
+  tags: string[];
+  status: ResStatus;
+  source: "staff" | "online";
+  party_id: string | null;
+  confirmed_at: string | null;
+  reminded_at: string | null;
 }
 
 export interface Member {
@@ -47,3 +91,4 @@ export interface Member {
 
 export const ACTIVE: Status[] = ["waiting", "notified"];
 export const isActive = (p: Party) => ACTIVE.includes(p.status);
+export const resIsOpen = (r: Reservation) => r.status === "booked" || r.status === "arrived";

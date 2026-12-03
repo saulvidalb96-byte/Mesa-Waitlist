@@ -17,6 +17,10 @@ export default function Settings() {
   const [color, setColor] = useState(business.brand_color);
   const [ready, setReady] = useState(business.sms_ready);
   const [added, setAdded] = useState(business.sms_added);
+  const hasRes = business.sms_res_confirm !== undefined;
+  const [resConfirm, setResConfirm] = useState(business.sms_res_confirm || "");
+  const [resReminder, setResReminder] = useState(business.sms_res_reminder || "");
+  const [resLen, setResLen] = useState(business.res_duration_min || 90);
   const [seats, setSeats] = useState(business.seat_options.join(", "));
   const [quotes, setQuotes] = useState(business.quote_options.join(", "));
   const [saving, setSaving] = useState(false);
@@ -29,6 +33,7 @@ export default function Settings() {
     const { error } = await supabase.from("businesses").update({
       name: name.trim(), brand_color: color, sms_ready: ready.trim(), sms_added: added.trim(),
       seat_options: seatList, quote_options: quoteList.length ? quoteList : [5, 10, 15, 20, 30, 45, 60],
+      ...(hasRes ? { sms_res_confirm: resConfirm.trim(), sms_res_reminder: resReminder.trim(), res_duration_min: resLen } : {}),
     }).eq("id", business.id);
     setSaving(false);
     if (error) return toast(friendlyError(error));
@@ -51,7 +56,7 @@ export default function Settings() {
   return (
     <div className="page">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <Link to="/" className="btn ghost">← Waitlist</Link>
+        <Link to="/" className="btn ghost">Back to host stand</Link>
         <span className="small">{APP_NAME}</span>
       </div>
 
@@ -80,6 +85,16 @@ export default function Settings() {
           <textarea id="sa" className="in" maxLength={320} value={added} onChange={e => setAdded(e.target.value)} />
           <p className="small">Fill-ins: <b>{"{name}"}</b> guest's first name · <b>{"{business}"}</b> · <b>{"{wait}"}</b> quoted minutes · <b>{"{link}"}</b> their live spot-in-line page.</p>
 
+          {hasRes && <>
+            <label className="f" htmlFor="rc">Reservation confirmation text</label>
+            <textarea id="rc" className="in" maxLength={320} value={resConfirm} onChange={e => setResConfirm(e.target.value)} />
+            <label className="f" htmlFor="rr">Reservation reminder text</label>
+            <textarea id="rr" className="in" maxLength={320} value={resReminder} onChange={e => setResReminder(e.target.value)} />
+            <p className="small">Reservation fill-ins: <b>{"{name}"}</b>, <b>{"{business}"}</b>, <b>{"{size}"}</b>, <b>{"{date}"}</b>, <b>{"{time}"}</b>.</p>
+            <label className="f">Usual reservation length</label>
+            <Chips options={[60, 90, 120, 150]} value={resLen} onChange={setResLen} label={v => (v % 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v / 60}h`)} />
+          </>}
+
           <label className="f" htmlFor="so">Seating options</label>
           <input id="so" className="in" value={seats} onChange={e => setSeats(e.target.value)} />
           <label className="f" htmlFor="qo">Quote buttons (minutes)</label>
@@ -93,6 +108,14 @@ export default function Settings() {
 
       {isManager && (
         <div className="card">
+          <h3>Floor plan</h3>
+          <p className="small">Lay out your tables so hosts can seat parties on the map and see which tables are open.</p>
+          <Link to="/settings/floor" className="btn ghost block" style={{ marginTop: 10 }}>Edit floor plan</Link>
+        </div>
+      )}
+
+      {isManager && (
+        <div className="card">
           <h3>QR code check-in</h3>
           <p className="small">Print this by the door. Guests scan it, add themselves, and get a page showing their spot in line.</p>
           <label className="switch" style={{ marginTop: 10 }}>
@@ -101,7 +124,7 @@ export default function Settings() {
           </label>
           {qr && <img className="qr" src={qr} alt="QR code for guest check-in" />}
           <p className="small center" style={{ wordBreak: "break-all" }}>{joinUrl}</p>
-          {qr && <a className="btn ghost block" href={qr} download={`${business.slug}-waitlist-qr.png`}>⬇︎ Download QR code</a>}
+          {qr && <a className="btn ghost block" href={qr} download={`${business.slug}-waitlist-qr.png`}>Download QR code</a>}
         </div>
       )}
 

@@ -8,6 +8,7 @@ import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
 import Board from "./pages/Board";
 import Settings from "./pages/Settings";
+import FloorEditor from "./pages/FloorEditor";
 import GuestStatus from "./pages/GuestStatus";
 import GuestJoin from "./pages/GuestJoin";
 import Terms, { Privacy } from "./pages/Terms";
@@ -95,6 +96,7 @@ function Staff() {
       <Routes>
         <Route path="/" element={<Board />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/floor" element={<FloorEditor />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BizCtx.Provider>

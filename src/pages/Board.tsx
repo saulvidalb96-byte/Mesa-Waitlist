@@ -1,113 +1,124 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
-import type { Party, Status } from "../lib/types";
-import { isActive } from "../lib/types";
+import type { DiningTable, Party, Reservation, Status } from "../lib/types";
+import { isActive, resIsOpen } from "../lib/types";
 import { fmtDur, fmtPhone, startOfTodayISO } from "../lib/format";
-import { PartyCard, PartyForm, PartyInput, TextSheet } from "../components/party";
-import { Sheet, Spinner, useTick, useToast } from "../components/ui";
+import { sendSms } from "../lib/api";
+import { useHostData } from "../lib/useHostData";
+import { PartyCard, PartyForm, PartyInput, partyText, TextSheet } from "../components/party";
+import { FloorCanvas, Legend, TablePicker, tableStates } from "../components/floor";
+import { Chips, Sheet, Spinner, useTick, useToast } from "../components/ui";
+import ReservationsView from "./Reservations";
 
+type View = "waitlist" | "floor" | "reservations";
 type Tab = "active" | "seated" | "removed";
 
 export default function Board() {
   const { business, role } = useBiz();
   const toast = useToast();
   useTick(30000);
+  const d = useHostData(business.id);
+  const { parties, tables, todayRes } = d;
 
-  const [parties, setParties] = useState<Party[] | null>(null);
+  const [view, setView] = useState<View>(() => (sessionStorage.getItem("mesa.view") as View) || "waitlist");
+  const go = (v: View) => { setView(v); try { sessionStorage.setItem("mesa.view", v); } catch { /* */ } };
   const [tab, setTab] = useState<Tab>("active");
-  const [live, setLive] = useState(true);
   const [form, setForm] = useState<{ party: Party | null } | null>(null);
   const [menu, setMenu] = useState<Party | null>(null);
   const [text, setText] = useState<{ party: Party; kind: "ready" | "added" } | null>(null);
-  const canWrite = true; // every staff role can run the board
-  const canDelete = role === "owner" || role === "manager";
+  const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean } | null>(null);
+  const [tableSheet, setTableSheet] = useState<DiningTable | null>(null);
+  const [walkIn, setWalkIn] = useState<DiningTable | null>(null);
+  const isManager = role === "owner" || role === "manager";
 
-  /* ---------- data ---------- */
-  const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("parties").select("*")
-      .eq("business_id", business.id)
-      .or(`status.in.(waiting,notified),added_at.gte.${startOfTodayISO()}`)
-      .order("added_at");
-    if (!error) setParties(data as Party[]);
-  }, [business.id]);
+  const info = useMemo(() => tableStates(tables, parties || [], todayRes), [tables, parties, todayRes]);
+  const tableLabel = (id?: string | null) => tables.find(t => t.id === id)?.label || null;
 
-  const upsertLocal = (row: Party) =>
-    setParties(ps => {
-      if (!ps) return [row];
-      const i = ps.findIndex(p => p.id === row.id);
-      if (i < 0) return [...ps, row];
-      const next = ps.slice(); next[i] = row; return next;
-    });
-
-  useEffect(() => {
-    setParties(null);
-    load();
-    const ch = supabase
-      .channel(`parties-${business.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "parties", filter: `business_id=eq.${business.id}` },
-        payload => {
-          if (payload.eventType === "DELETE") setParties(ps => ps?.filter(p => p.id !== (payload.old as Party).id) || ps);
-          else upsertLocal(payload.new as Party);
-        })
-      .subscribe(status => {
-        if (status === "SUBSCRIBED") { setLive(true); load(); }
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setLive(false);
-      });
-    // Safety net: refresh when the iPad wakes up and every minute.
-    const onWake = () => document.visibilityState === "visible" && load();
-    document.addEventListener("visibilitychange", onWake);
-    window.addEventListener("online", load);
-    const poll = window.setInterval(load, 60000);
-    return () => {
-      supabase.removeChannel(ch);
-      document.removeEventListener("visibilitychange", onWake);
-      window.removeEventListener("online", load);
-      window.clearInterval(poll);
-    };
-  }, [business.id, load]);
-
+  /* ---------- actions ---------- */
   async function update(p: Party, patch: Partial<Party>, msg?: string) {
     const { data, error } = await supabase.from("parties").update(patch).eq("id", p.id).select().single();
     if (error) { toast(friendlyError(error)); return false; }
-    upsertLocal(data as Party);
+    d.upsertParty(data as Party);
     if (msg) toast(msg);
     return true;
   }
-
   async function add(v: PartyInput) {
     const { data, error } = await supabase.from("parties").insert({ ...v, business_id: business.id }).select().single();
     if (error) { toast(friendlyError(error)); return false; }
-    upsertLocal(data as Party);
-    toast(`${v.name} added · party of ${v.size}`);
+    d.upsertParty(data as Party);
+    toast(`${v.name} added, party of ${v.size}`);
     return true;
   }
-
   async function remove(p: Party) {
     const { error } = await supabase.from("parties").delete().eq("id", p.id);
     if (error) return toast(friendlyError(error));
-    setParties(ps => ps?.filter(x => x.id !== p.id) || ps);
+    d.setParties(ps => ps?.filter(x => x.id !== p.id) || ps);
     toast("Deleted");
   }
+  async function readyTable(id: string | null) {
+    const t = tables.find(x => x.id === id);
+    if (t?.needs_bussing) {
+      await supabase.from("dining_tables").update({ needs_bussing: false }).eq("id", t.id);
+      d.upsertTable({ ...t, needs_bussing: false });
+    }
+  }
+  async function seatParty(p: Party, tableId: string | null) {
+    const ok = await update(p, { status: "seated", ...(tables.length ? { table_id: tableId } : {}) },
+      `${p.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}`);
+    if (ok) readyTable(tableId);
+  }
+  async function moveParty(p: Party, tableId: string | null) {
+    if (await update(p, { table_id: tableId }, tableId ? `Moved to table ${tableLabel(tableId)}` : "Table removed")) readyTable(tableId);
+  }
+  async function clearTable(p: Party) {
+    const t = tables.find(x => x.id === p.table_id);
+    await update(p, { cleared_at: new Date().toISOString() } as Partial<Party>, `Table ${t?.label || ""} cleared`);
+    if (t) { await supabase.from("dining_tables").update({ needs_bussing: true }).eq("id", t.id); d.upsertTable({ ...t, needs_bussing: true }); }
+  }
+  async function seatReservation(r: Reservation, tableId: string | null) {
+    const { data, error } = await supabase.from("parties").insert({
+      business_id: business.id, name: r.name, phone: r.phone, size: r.size, notes: r.notes, tags: r.tags,
+      status: "seated", source: "reservation", table_id: tableId, reservation_id: r.id,
+    }).select().single();
+    if (error) return toast(friendlyError(error));
+    d.upsertParty(data as Party);
+    const { error: e2 } = await supabase.from("reservations").update({ status: "seated", party_id: (data as Party).id, table_id: tableId }).eq("id", r.id);
+    if (e2) toast(friendlyError(e2)); else toast(`${r.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}`);
+    readyTable(tableId);
+    d.reload();
+  }
+  async function seatWalkIn(t: DiningTable, size: number, name: string) {
+    const { data, error } = await supabase.from("parties").insert({
+      business_id: business.id, name: name.trim() || "Walk-in", size, status: "seated", table_id: t.id,
+    }).select().single();
+    if (error) return toast(friendlyError(error));
+    d.upsertParty(data as Party); readyTable(t.id);
+    toast(`Walk-in seated at table ${t.label}`);
+  }
+
+  /** Seat button: choose a table first if the floor plan is set up. */
+  const startSeat = (p: Party) => (tables.length ? setPick({ party: p }) : seatParty(p, null));
 
   /* ---------- views ---------- */
   const today = startOfTodayISO();
   const { active, seated, removed, avgWait, guests } = useMemo(() => {
     const ps = parties || [];
     const active = ps.filter(isActive).sort((a, b) => a.added_at.localeCompare(b.added_at));
-    const seated = ps.filter(p => p.status === "seated" && (p.seated_at || "") >= today).sort((a, b) => (b.seated_at || "").localeCompare(a.seated_at || ""));
+    const seated = ps.filter(p => p.status === "seated" && ((p.seated_at || "") >= today || (p.table_id && !p.cleared_at)))
+      .sort((a, b) => (b.seated_at || "").localeCompare(a.seated_at || ""));
     const removed = ps.filter(p => (p.status === "cancelled" || p.status === "noshow") && (p.removed_at || p.added_at) >= today)
       .sort((a, b) => (b.removed_at || "").localeCompare(a.removed_at || ""));
-    const waits = seated.map(p => (new Date(p.seated_at!).getTime() - new Date(p.added_at).getTime()) / 60000);
+    const waits = seated.filter(p => p.source !== "reservation" && (p.seated_at || "") >= today)
+      .map(p => (new Date(p.seated_at!).getTime() - new Date(p.added_at).getTime()) / 60000).filter(m => m > 0.5);
     const avgWait = waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null;
-    const guests = active.reduce((n, p) => n + p.size, 0);
-    return { active, seated, removed, avgWait, guests };
+    return { active, seated, removed, avgWait, guests: active.reduce((n, p) => n + p.size, 0) };
   }, [parties, today]);
 
+  const openTables = tables.filter(t => info[t.id]?.state === "open").length;
+  const upcoming = todayRes.filter(r => resIsOpen(r) && new Date(r.starts_at).getTime() > Date.now() - 30 * 60000).length;
   const rows = tab === "active" ? active : tab === "seated" ? seated : removed;
-  const label = (t: Tab, n: number) => ({ active: "Waiting", seated: "Seated", removed: "Removed" }[t] + (n ? ` (${n})` : ""));
 
   return (
     <>
@@ -115,73 +126,193 @@ export default function Board() {
         <div className="top-row">
           <div>
             <h1>{business.name}</h1>
-            <small>Waitlist · {new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</small>
+            <small>{new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</small>
           </div>
           <Link to="/settings" className="icon-btn" aria-label="Settings">⚙︎</Link>
         </div>
         <div className="stats">
-          <div className="stat"><b>{active.length}</b><span>Parties waiting</span></div>
-          <div className="stat"><b>{guests}</b><span>Guests waiting</span></div>
-          <div className="stat"><b>{avgWait == null ? "–" : fmtDur(avgWait)}</b><span>Avg wait today</span></div>
+          <div className="stat"><b>{active.length}</b><span>{active.length === 1 ? "party" : "parties"} waiting</span></div>
+          <div className="stat"><b>{guests}</b><span>guests</span></div>
+          {tables.length > 0
+            ? <div className="stat"><b>{openTables}</b><span>of {tables.length} tables open</span></div>
+            : <div className="stat"><b>{avgWait == null ? "–" : fmtDur(avgWait)}</b><span>avg wait</span></div>}
         </div>
+        <nav className="views" aria-label="Host views">
+          <button className={view === "waitlist" ? "on" : ""} onClick={() => go("waitlist")}>Waitlist{active.length ? <span className="count">{active.length}</span> : null}</button>
+          <button className={view === "floor" ? "on" : ""} onClick={() => go("floor")}>Floor</button>
+          <button className={view === "reservations" ? "on" : ""} onClick={() => go("reservations")}>Reservations{upcoming ? <span className="count">{upcoming}</span> : null}</button>
+        </nav>
       </header>
 
-      {!live && <div className="banner">Reconnecting… the list refreshes every minute until it's back.</div>}
+      {!d.live && <div className="banner-wrap"><div className="banner">Reconnecting. The list refreshes every minute until it's back.</div></div>}
+      {d.needsUpdate && view !== "waitlist" && (
+        <div className="banner-wrap"><div className="banner">
+          Floor plans and reservations need a one-time database update. In Supabase, open SQL Editor, run <b>supabase/update-002-floor-and-reservations.sql</b> from your GitHub repository, then refresh this page.
+        </div></div>
+      )}
 
-      <div className="tabs">
-        {(["active", "seated", "removed"] as Tab[]).map(t => (
-          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-            {label(t, t === "active" ? active.length : t === "seated" ? seated.length : removed.length)}
-          </button>
-        ))}
-      </div>
+      {/* ---------- WAITLIST ---------- */}
+      {view === "waitlist" && <>
+        <div className="tabs" role="tablist">
+          {(["active", "seated", "removed"] as Tab[]).map(t => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+              {{ active: "Waiting", seated: "Seated", removed: "Removed" }[t]}
+              {(t === "active" ? active : t === "seated" ? seated : removed).length ? ` ${(t === "active" ? active : t === "seated" ? seated : removed).length}` : ""}
+            </button>
+          ))}
+        </div>
+        <main className="wrap">
+          {!parties ? <Spinner /> : rows.length === 0 ? (
+            tab === "active"
+              ? <div className="empty"><div className="big">No one is waiting</div>Tap Add party when guests arrive.</div>
+              : <div className="empty">Nothing here yet today.</div>
+          ) : (
+            <div className="list">
+              {rows.map((p, i) => (
+                <PartyCard key={p.id} p={p} index={i} canWrite tableLabel={tableLabel(p.table_id)}
+                  onText={() => setText({ party: p, kind: "ready" })}
+                  onSeat={() => startSeat(p)}
+                  onClear={() => clearTable(p)}
+                  onRestore={() => update(p, { status: "waiting" as Status }, `${p.name} is back on the list`).then(ok => ok && setTab("active"))}
+                  onMenu={() => setMenu(p)} />
+              ))}
+            </div>
+          )}
+        </main>
+        <button className="fab" onClick={() => setForm({ party: null })}><span>+</span> Add party</button>
+      </>}
 
-      <main className="wrap">
-        {!parties ? <Spinner /> : rows.length === 0 ? (
-          tab === "active"
-            ? <div className="empty"><div className="big">No one's waiting</div>Tap <b>Add party</b> when guests arrive.</div>
-            : <div className="empty">Nothing here yet today.</div>
-        ) : (
-          <div className="list">
-            {rows.map((p, i) => (
-              <PartyCard key={p.id} p={p} index={i} canWrite={canWrite}
-                onText={() => setText({ party: p, kind: "ready" })}
-                onSeat={() => update(p, { status: "seated" }, `${p.name} seated`)}
-                onRestore={() => update(p, { status: "waiting" as Status }, `${p.name} is back on the list`).then(ok => ok && setTab("active"))}
-                onMenu={() => setMenu(p)} />
-            ))}
-          </div>
-        )}
-      </main>
+      {/* ---------- FLOOR ---------- */}
+      {view === "floor" && (
+        <main className="wrap" style={{ paddingTop: 18 }}>
+          {!d.needsUpdate && tables.length === 0 ? (
+            <div className="empty">
+              <div className="big">Your floor plan is empty</div>
+              {isManager
+                ? <>Lay out your dining room once and it shows here live.<br /><Link to="/settings/floor" className="btn primary" style={{ display: "inline-flex", marginTop: 16 }}>Set up floor plan</Link></>
+                : "Ask a manager to set up the floor plan in Settings."}
+            </div>
+          ) : tables.length > 0 && <>
+            <div className="floor-wrap"><FloorCanvas tables={tables} info={info} onSelect={id => { const t = tables.find(x => x.id === id); if (t) setTableSheet(t); }} /></div>
+            <Legend />
+          </>}
+        </main>
+      )}
 
-      {canWrite && <button className="fab" onClick={() => setForm({ party: null })}><span>+</span> Add party</button>}
+      {/* ---------- RESERVATIONS ---------- */}
+      {view === "reservations" && !d.needsUpdate && (
+        <ReservationsView tables={tables} onSeat={r => (tables.length ? setPick({ reservation: r }) : seatReservation(r, null))} />
+      )}
 
+      {/* ---------- sheets ---------- */}
       {form && (
         <PartyForm business={business} party={form.party} onClose={() => setForm(null)}
           onSave={v => (form.party ? update(form.party, v, "Saved") : add(v))} />
       )}
 
-      {text && (
-        <TextSheet business={business} party={text.party} kind={text.kind} onClose={() => setText(null)}
-          onMarkTexted={() => update(text.party, { status: "notified", notified_at: new Date().toISOString() })} />
+      {text && text.party.phone && (
+        <TextSheet title={text.kind === "ready" ? "Table ready" : "On the list"} toName={text.party.name} phone={text.party.phone}
+          body={partyText(business, text.party, text.kind)} onClose={() => setText(null)}
+          send={() => sendSms(text.party.id, text.kind)}
+          onManual={() => text.kind === "ready" && update(text.party, { status: "notified", notified_at: new Date().toISOString() })} />
       )}
 
+      {pick && (
+        <TablePicker
+          title={pick.moving ? `Move ${pick.party?.name}` : `Seat ${pick.party?.name || pick.reservation?.name}`}
+          size={pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info}
+          suggested={pick.reservation?.table_id}
+          onClose={() => setPick(null)}
+          onPick={id => {
+            const p = pick; setPick(null);
+            if (p.reservation) seatReservation(p.reservation, id);
+            else if (p.party && p.moving) moveParty(p.party, id);
+            else if (p.party) seatParty(p.party, id);
+          }} />
+      )}
+
+      {tableSheet && (() => {
+        const t = tables.find(x => x.id === tableSheet.id) || tableSheet;
+        const st = info[t.id] || { state: "open" };
+        const party = (st as { party?: Party }).party;
+        const resToday = todayRes.filter(r => r.table_id === t.id && resIsOpen(r));
+        const close = () => setTableSheet(null);
+        return (
+          <Sheet title={`Table ${t.label}`} onClose={close}>
+            <p className="small" style={{ marginTop: -8 }}>{t.seats} seats{t.section ? `, ${t.section}` : ""}</p>
+            {party && <div className="card" style={{ marginTop: 8 }}>
+              <div className="serif" style={{ fontSize: 24 }}>{party.name}</div>
+              <div className="small">Party of {party.size} · seated {fmtDur(Math.floor((Date.now() - new Date(party.seated_at!).getTime()) / 60000))} ago{party.phone ? ` · ${fmtPhone(party.phone)}` : ""}</div>
+              {party.notes && <div className="notes" style={{ marginTop: 10 }}>{party.notes}</div>}
+            </div>}
+            {resToday.length > 0 && <>
+              <label className="f">Reserved today</label>
+              {resToday.map(r => (
+                <div key={r.id} className="member">
+                  <div><b style={{ fontWeight: 500 }}>{new Date(r.starts_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</b> · {r.name}, {r.size}</div>
+                  {!party && <button className="btn seat sm" onClick={() => { close(); seatReservation(r, t.id); }}>Seat</button>}
+                </div>
+              ))}
+            </>}
+            <div className="stack" style={{ marginTop: 16 }}>
+              {party && <>
+                <button className="btn primary" onClick={() => { close(); clearTable(party); }}>Clear table</button>
+                <button className="btn ghost" onClick={() => { close(); setPick({ party, moving: true }); }}>Move to another table</button>
+              </>}
+              {!party && st.state === "bussing" && <button className="btn primary" onClick={() => { close(); readyTable(t.id); toast(`Table ${t.label} is ready`); }}>Mark table ready</button>}
+              {!party && <>
+                <label className="f" style={{ marginTop: 4 }}>Seat from the waitlist</label>
+                {active.length === 0 && <p className="small">No one is waiting.</p>}
+                {active.slice(0, 6).map(p => (
+                  <button key={p.id} className="btn ghost" onClick={() => { close(); seatParty(p, t.id); }}>
+                    {p.name}, {p.size}{p.size > t.seats ? " (larger than table)" : ""}
+                  </button>
+                ))}
+                <button className="btn ghost" onClick={() => { close(); setWalkIn(t); }}>Seat a walk-in</button>
+              </>}
+            </div>
+          </Sheet>
+        );
+      })()}
+
+      {walkIn && <WalkInSheet table={walkIn} onClose={() => setWalkIn(null)} onSeat={(size, name) => { setWalkIn(null); seatWalkIn(walkIn, size, name); }} />}
+
       {menu && (
-        <Sheet title={`${menu.name} · ${menu.size}`} onClose={() => setMenu(null)}>
+        <Sheet title={`${menu.name}, ${menu.size}`} onClose={() => setMenu(null)}>
           <div className="stack">
             {menu.phone && <>
-              {isActive(menu) && <button className="btn ghost" onClick={() => { setText({ party: menu, kind: "added" }); setMenu(null); }}>💬 Text "you're on the list"</button>}
-              <a className="btn ghost" href={`tel:${menu.phone}`}>📞 Call · {fmtPhone(menu.phone)}</a>
+              {isActive(menu) && <button className="btn ghost" onClick={() => { setText({ party: menu, kind: "added" }); setMenu(null); }}>Text "you're on the list"</button>}
+              <a className="btn ghost" href={`tel:${menu.phone}`}>Call {fmtPhone(menu.phone)}</a>
             </>}
-            <button className="btn ghost" onClick={() => { setForm({ party: menu }); setMenu(null); }}>✏️ Edit party</button>
+            <button className="btn ghost" onClick={() => { setForm({ party: menu }); setMenu(null); }}>Edit party</button>
+            {menu.status === "seated" && tables.length > 0 && !menu.cleared_at &&
+              <button className="btn ghost" onClick={() => { setPick({ party: menu, moving: true }); setMenu(null); }}>{menu.table_id ? "Move to another table" : "Assign a table"}</button>}
             {isActive(menu) && <>
-              <button className="btn ghost" onClick={() => { update(menu, { status: "cancelled" }, "Removed from waitlist"); setMenu(null); }}>🚶 Left / cancelled</button>
-              <button className="btn danger" onClick={() => { update(menu, { status: "noshow" }, "Marked no-show"); setMenu(null); }}>✕ No-show</button>
+              <button className="btn ghost" onClick={() => { update(menu, { status: "cancelled" }, "Removed from waitlist"); setMenu(null); }}>Left or cancelled</button>
+              <button className="btn danger" onClick={() => { update(menu, { status: "noshow" }, "Marked no-show"); setMenu(null); }}>No-show</button>
             </>}
-            {canDelete && <button className="btn danger" onClick={() => { remove(menu); setMenu(null); }}>🗑 Delete permanently</button>}
+            {menu.status === "seated" && <button className="btn ghost" onClick={() => { update(menu, { status: "waiting" as Status }, `${menu.name} is back on the list`); setMenu(null); }}>Back to waitlist</button>}
+            {isManager && <button className="btn danger" onClick={() => { remove(menu); setMenu(null); }}>Delete permanently</button>}
           </div>
         </Sheet>
       )}
     </>
+  );
+}
+
+function WalkInSheet({ table, onSeat, onClose }: { table: DiningTable; onSeat: (size: number, name: string) => void; onClose: () => void }) {
+  const [size, setSize] = useState(Math.min(table.seats, 4));
+  const [name, setName] = useState("");
+  return (
+    <Sheet title={`Walk-in at table ${table.label}`} onClose={onClose}>
+      <label className="f" htmlFor="wn">Name (optional)</label>
+      <input id="wn" className="in" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="Walk-in" />
+      <label className="f">Party size</label>
+      <Chips options={[1, 2, 3, 4, 5, 6, 7, 8]} value={size} onChange={setSize} />
+      <div className="foot">
+        <button className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn primary" onClick={() => onSeat(size, name)}>Seat at table {table.label}</button>
+      </div>
+    </Sheet>
   );
 }

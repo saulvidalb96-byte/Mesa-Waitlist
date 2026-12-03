@@ -3,32 +3,33 @@ import type { Business, Party } from "../lib/types";
 import { isActive } from "../lib/types";
 import { fmtClock, fmtDur, fmtPhone, minutesSince, smsHref, toE164 } from "../lib/format";
 import { fillTemplate, statusLink } from "../lib/template";
-import { sendSms, smsEnabled } from "../lib/api";
+import { smsEnabled } from "../lib/api";
 import { Chips, MultiChips, Sheet, useToast } from "./ui";
 
 export const TAGS = ["High chair", "Booster", "Wheelchair", "Birthday 🎂", "VIP", "Stroller"];
 const SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /* ---------- one party on the board ---------- */
-export function PartyCard({ p, index, canWrite, onText, onSeat, onRestore, onMenu }: {
-  p: Party; index: number; canWrite: boolean;
-  onText: () => void; onSeat: () => void; onRestore: () => void; onMenu: () => void;
+export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRestore, onMenu, onClear }: {
+  p: Party; index: number; canWrite: boolean; tableLabel?: string | null;
+  onText: () => void; onSeat: () => void; onRestore: () => void; onMenu: () => void; onClear?: () => void;
 }) {
   const active = isActive(p);
   const now = Date.now();
   const end = active ? null : p.seated_at || p.removed_at;
   const waited = end ? Math.max(0, Math.floor((new Date(end).getTime() - new Date(p.added_at).getTime()) / 60000)) : minutesSince(p.added_at, now);
   const late = active && p.quote_min != null && waited > p.quote_min;
+  const atTable = p.status === "seated" && tableLabel && !p.cleared_at;
 
   return (
     <div className={`party ${p.status} ${late ? "late" : ""}`}>
       <div className="row1">
-        {active && <div className="pos">{index + 1}</div>}
+        {active && <div className="pos" aria-label={`Position ${index + 1}`}>{index + 1}</div>}
         <div className="who">
           <div className="name">{p.name}</div>
           <div className="meta">{p.phone ? fmtPhone(p.phone) : "No phone"} · added {fmtClock(p.added_at)}</div>
         </div>
-        <div className="size">{p.size}</div>
+        <div className="size" aria-label={`Party of ${p.size}`}>{p.size}</div>
         <div className="timebox">
           <div className="elapsed">{fmtDur(waited)}</div>
           <div className="quote">{p.quote_min != null ? `quoted ${p.quote_min}m` : "waited"}</div>
@@ -37,10 +38,11 @@ export function PartyCard({ p, index, canWrite, onText, onSeat, onRestore, onMen
       <div className="tags">
         {late && <span className="tag red">Past quote</span>}
         {p.status === "notified" && <span className="tag gold">Texted {fmtDur(minutesSince(p.notified_at, now))} ago</span>}
-        {p.status === "seated" && <span className="tag green">Seated {fmtClock(p.seated_at)}</span>}
+        {p.status === "seated" && <span className="tag green">Seated {fmtClock(p.seated_at)}{tableLabel ? ` at table ${tableLabel}` : ""}</span>}
         {p.status === "noshow" && <span className="tag red">No-show</span>}
-        {p.status === "cancelled" && <span className="tag">Left / cancelled</span>}
+        {p.status === "cancelled" && <span className="tag">Left or cancelled</span>}
         {p.source === "guest" && <span className="tag brand">Self check-in</span>}
+        {p.source === "reservation" && <span className="tag gold">Reservation</span>}
         {p.seat && p.seat !== "Any" && <span className="tag">{p.seat}</span>}
         {p.tags.map(t => <span className="tag" key={t}>{t}</span>)}
       </div>
@@ -48,18 +50,37 @@ export function PartyCard({ p, index, canWrite, onText, onSeat, onRestore, onMen
       {active ? (
         <div className="actions">
           <button className="btn text" disabled={!p.phone || !canWrite} onClick={onText}>
-            💬 {!p.phone ? "No phone" : p.status === "notified" ? "Text again" : "Table ready"}
+            {!p.phone ? "No phone" : p.status === "notified" ? "Text again" : "Table ready"}
           </button>
-          <button className="btn seat" disabled={!canWrite} onClick={onSeat}>✓ Seat</button>
+          <button className="btn seat" disabled={!canWrite} onClick={onSeat}>Seat</button>
           <button className="btn more" onClick={onMenu} aria-label="More options">⋯</button>
         </div>
       ) : (
         <div className="actions" style={{ gridTemplateColumns: "1fr auto" }}>
-          <button className="btn ghost" disabled={!canWrite} onClick={onRestore}>↩︎ Back to waitlist</button>
+          {atTable && onClear
+            ? <button className="btn ghost" disabled={!canWrite} onClick={onClear}>Clear table {tableLabel}</button>
+            : <button className="btn ghost" disabled={!canWrite} onClick={onRestore}>Back to waitlist</button>}
           <button className="btn more" onClick={onMenu} aria-label="More options">⋯</button>
         </div>
       )}
     </div>
+  );
+}
+
+/* ---------- text consent (same script carriers approved) ---------- */
+export function ConsentBox({ business, checked, onChange, reservation }: {
+  business: Business; checked: boolean; onChange: (v: boolean) => void; reservation?: boolean;
+}) {
+  return (
+    <label className="switch" style={{ marginTop: 8, alignItems: "flex-start" }}>
+      <span className="small" style={{ color: "var(--ink)" }}>
+        <b style={{ fontWeight: 500 }}>Guest agreed to texts</b><br />
+        {reservation
+          ? <>Ask: "Would you like a text from {business.name} to confirm and remind you of your reservation? We'll send up to 3 texts about it. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>
+          : <>Ask: "Would you like a text from {business.name} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>}
+      </span>
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
+    </label>
   );
 }
 
@@ -90,7 +111,7 @@ export function PartyForm({ business, party, onSave, onClose }: {
     if (!name.trim()) return setErr("Add a name for the party.");
     const e164 = toE164(phone);
     if (e164 === "invalid") return setErr("That phone number looks short — use 10 digits, or leave it blank.");
-    if (e164 && !consent) return setErr("Ask the guest if we can text them, then check the box — or leave the phone blank.");
+    if (e164 && !consent) return setErr("Ask the guest if we can text them and check the box, or leave the phone blank.");
     const finalSize = size === 10 && bigSize ? Math.min(99, Math.max(10, parseInt(bigSize) || 10)) : size;
     setBusy(true);
     const ok = await onSave({ name: name.trim(), phone: e164, size: finalSize, quote_min: quote, seat, tags, notes: notes.trim() || null });
@@ -106,15 +127,7 @@ export function PartyForm({ business, party, onSave, onClose }: {
         <label className="f" htmlFor="pp">Mobile (for text alerts)</label>
         <input id="pp" className="in" type="tel" inputMode="tel" placeholder="(360) 555-0123" maxLength={20}
           value={phone} onChange={e => setPhone(e.target.value)} onBlur={() => toE164(phone)?.startsWith("+1") && setPhone(fmtPhone(phone))} />
-        {phone.trim() !== "" && (
-          <label className="switch" style={{ marginTop: 8, alignItems: "flex-start" }}>
-            <span className="small" style={{ color: "var(--ink)" }}>
-              <b>Guest agreed to texts</b><br />
-              Ask: "Would you like a text from {business.name} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."
-            </span>
-            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
-          </label>
-        )}
+        {phone.trim() !== "" && <ConsentBox business={business} checked={consent} onChange={setConsent} />}
         <label className="f">Party size</label>
         <Chips options={SIZES} value={size} onChange={setSize} label={v => (v === 10 ? "10+" : String(v))} />
         {size === 10 && (
@@ -142,9 +155,12 @@ export function PartyForm({ business, party, onSave, onClose }: {
 }
 
 /* ---------- texting ---------- */
-export function TextSheet({ business, party, kind, onMarkTexted, onClose }: {
-  business: Business; party: Party; kind: "ready" | "added";
-  onMarkTexted: () => void; onClose: () => void;
+/** Shows a text before it goes out. Sends through Twilio when connected; otherwise hands it to this device. */
+export function TextSheet({ title, toName, phone, body, send, onManual, onClose }: {
+  title: string; toName: string; phone: string; body: string;
+  send: () => Promise<unknown>;          // server send (Twilio)
+  onManual?: () => void;                 // copied / opened Messages
+  onClose: () => void;
 }) {
   const toast = useToast();
   const [auto, setAuto] = useState<boolean | null>(null);
@@ -153,17 +169,13 @@ export function TextSheet({ business, party, kind, onMarkTexted, onClose }: {
   const [marked, setMarked] = useState(false);
   useEffect(() => { smsEnabled().then(setAuto); }, []);
 
-  const body = fillTemplate(kind === "ready" ? business.sms_ready : business.sms_added, {
-    name: party.name, business: business.name, wait: party.quote_min, link: statusLink(location.origin, party.public_token),
-  });
+  const mark = () => { if (!marked) { setMarked(true); onManual?.(); } };
 
-  const mark = () => { if (kind === "ready" && !marked) { setMarked(true); onMarkTexted(); } };
-
-  async function send() {
+  async function doSend() {
     setBusy(true); setErr("");
     try {
-      await sendSms(party.id, kind);
-      toast(`Text sent to ${party.name.split(" ")[0]}`);
+      await send();
+      toast(`Text sent to ${toName.split(" ")[0]}`);
       onClose();
     } catch (e) {
       setErr((e as Error).message + " You can still send it from your phone below.");
@@ -173,26 +185,33 @@ export function TextSheet({ business, party, kind, onMarkTexted, onClose }: {
 
   async function copy(text: string, what: string) {
     try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
-    catch { toast("Couldn't copy — press and hold the text to copy it"); }
+    catch { toast("Couldn't copy. Press and hold the text to copy it."); }
   }
 
   return (
-    <Sheet title={kind === "ready" ? "Table ready" : "On the list"} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <label className="f">To</label>
-      <div className="notes" style={{ fontSize: 18, fontWeight: 700 }}>{party.name} · {fmtPhone(party.phone)}</div>
+      <div className="notes" style={{ fontSize: 17, fontWeight: 500 }}>{toName} · {fmtPhone(phone)}</div>
       <label className="f">Message</label>
-      <div className="notes" style={{ fontSize: 15, lineHeight: 1.45 }}>{body}</div>
+      <div className="notes" style={{ fontSize: 15, lineHeight: 1.5 }}>{body}</div>
       <div className="err">{err}</div>
       <div className="stack">
         {auto === null && <button className="btn primary" disabled>Checking…</button>}
-        {auto && <button className="btn primary" style={{ justifyContent: "center" }} disabled={busy} onClick={send}>{busy ? "Sending…" : "📤 Send text"}</button>}
+        {auto && <button className="btn primary" style={{ justifyContent: "center" }} disabled={busy} onClick={doSend}>{busy ? "Sending…" : "Send text"}</button>}
         {auto === false && <>
-          <a className="btn primary" href={smsHref(party.phone!, body)} onClick={mark}>💬 Open in Messages</a>
-          <button className="btn ghost" onClick={() => { copy(body, "Message"); mark(); }}>📋 Copy message</button>
-          <button className="btn ghost" onClick={() => copy(fmtPhone(party.phone), "Number")}>📋 Copy phone number</button>
+          <a className="btn primary" href={smsHref(phone, body)} onClick={mark}>Open in Messages</a>
+          <button className="btn ghost" onClick={() => { copy(body, "Message"); mark(); }}>Copy message</button>
+          <button className="btn ghost" onClick={() => copy(fmtPhone(phone), "Number")}>Copy phone number</button>
           <p className="small">Texts send from this device until Twilio is connected. If Messages doesn't open, copy the message and number into a new text.</p>
         </>}
       </div>
     </Sheet>
   );
+}
+
+/** Waitlist texts: "table ready" and "you're on the list". */
+export function partyText(business: Business, party: Party, kind: "ready" | "added") {
+  return fillTemplate(kind === "ready" ? business.sms_ready : business.sms_added, {
+    name: party.name, business: business.name, wait: party.quote_min, link: statusLink(location.origin, party.public_token),
+  });
 }
