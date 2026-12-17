@@ -194,3 +194,20 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 @keyframes drop { from { transform: translateX(-50%) translateY(-120%); } }
 .spinner { width: 28px; height: 28px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin 0.9s linear infinite; margin: 60px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- rooms, zoom, bar counter ---------- */
+.floor-stage { position: relative; }
+.floor-svg { aspect-ratio: 16 / 10; cursor: grab; }
+.floor-svg:active { cursor: grabbing; }
+.floor-svg .counter { fill: color-mix(in srgb, var(--deep) 82%, #6b4a3a); }
+.floor-svg .tbl.fixture .lbl { fill: #F6EEE6; font-family: var(--sans); font-weight: 400; letter-spacing: .08em; }
+.floor-svg .tbl.fixture.selected .counter { stroke: var(--brass); stroke-width: 3; }
+.zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+.zoom button { min-width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.94); font-size: 20px; color: var(--ink); box-shadow: 0 2px 8px rgba(36,24,19,.08); }
+.zoom button.fit { font-size: 14px; padding: 0 12px; font-weight: 500; }
+.rooms { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.rooms button { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 15px; color: var(--muted); }
+.rooms button.on { background: var(--deep); border-color: var(--deep); color: #fff; font-weight: 500; }
+.rooms button span { margin-left: 8px; font-size: 12px; opacity: .75; }
+.rooms .add { border-style: dashed; }
+@media (max-width: 600px) { .zoom { right: 6px; bottom: 6px; gap: 4px; } .zoom button { min-width: 32px; height: 32px; font-size: 17px; } .zoom button.fit { font-size: 12px; padding: 0 9px; } }

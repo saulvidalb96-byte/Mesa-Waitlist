@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import type { Business, DiningTable, Reservation } from "../lib/types";
-import { resIsOpen } from "../lib/types";
+import { isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
 import { fmtPhone, toE164 } from "../lib/format";
 import { fillTemplate, resDateTime } from "../lib/template";
 import { sendResSms } from "../lib/api";
@@ -201,7 +201,10 @@ function ResForm({ business, r, day, tables, existing, onSaved, onClose }: {
   const startsAt = new Date(y, mo - 1, dd, hh, mm);
   const clash = tableId && existing.find(x => x.id !== r?.id && x.table_id === tableId && resIsOpen(x) &&
     Math.abs(new Date(x.starts_at).getTime() - startsAt.getTime()) < Math.max(x.duration_min, duration) * 60000);
-  const sortedTables = [...tables].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  const seatable = tables.filter(isSeatable);
+  const tableGroups = roomList(business.rooms, seatable).map(r => ({
+    room: r, list: seatable.filter(t => roomOf(t) === r).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
+  })).filter(g => g.list.length);
 
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr("");
@@ -244,11 +247,15 @@ function ResForm({ business, r, day, tables, existing, onSaved, onClose }: {
         </div>
         <label className="f">Length of stay</label>
         <Chips options={[60, 90, 120, 150, 180]} value={duration} onChange={setDuration} label={v => (v % 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v / 60}h`)} />
-        {tables.length > 0 && <>
+        {seatable.length > 0 && <>
           <label className="f" htmlFor="rtab">Table</label>
           <select id="rtab" className="in" value={tableId} onChange={e => setTableId(e.target.value)}>
             <option value="">Assign when they arrive</option>
-            {sortedTables.map(t => <option key={t.id} value={t.id}>Table {t.label}, {t.seats} seats{t.section ? `, ${t.section}` : ""}</option>)}
+            {tableGroups.map(g => (
+              <optgroup key={g.room} label={g.room}>
+                {g.list.map(t => <option key={t.id} value={t.id}>{t.label}, {t.seats} {t.seats === 1 ? "seat" : "seats"}{t.section ? `, ${t.section}` : ""}</option>)}
+              </optgroup>
+            ))}
           </select>
           {clash && <p className="small" style={{ color: "var(--red)" }}>Table {tables.find(t => t.id === tableId)?.label} is already booked for {clash.name} at {timeOf(clash.starts_at)}.</p>}
         </>}

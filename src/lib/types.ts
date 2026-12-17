@@ -15,6 +15,7 @@ export interface Business {
   self_checkin: boolean;
   seat_options: string[];
   quote_options: number[];
+  rooms?: string[];
 }
 
 export interface Membership {
@@ -45,7 +46,7 @@ export interface Party {
   reservation_id?: string | null;
 }
 
-export type Shape = "round" | "square" | "rect" | "booth" | "bar";
+export type Shape = "round" | "square" | "rect" | "booth" | "bar" | "counter";
 
 export interface DiningTable {
   id: string;
@@ -54,6 +55,7 @@ export interface DiningTable {
   seats: number;
   shape: Shape;
   section: string | null;
+  room?: string;
   x: number;
   y: number;
   w: number;
@@ -92,3 +94,13 @@ export interface Member {
 export const ACTIVE: Status[] = ["waiting", "notified"];
 export const isActive = (p: Party) => ACTIVE.includes(p.status);
 export const resIsOpen = (r: Reservation) => r.status === "booked" || r.status === "arrived";
+
+/** A bar counter is drawn on the plan but can't be seated. */
+export const isSeatable = (t: DiningTable) => t.shape !== "counter";
+export const roomOf = (t: DiningTable) => t.room || "Dining room";
+/** Rooms in tab order: the business's saved list, then any a table uses that isn't listed. */
+export function roomList(saved: string[] | undefined, tables: DiningTable[]) {
+  const out = [...(saved && saved.length ? saved : ["Dining room"])];
+  for (const t of tables) if (!out.includes(roomOf(t))) out.push(roomOf(t));
+  return out;
+}

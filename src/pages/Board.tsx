@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import type { DiningTable, Party, Reservation, Status } from "../lib/types";
-import { isActive, resIsOpen } from "../lib/types";
+import { isActive, isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
 import { fmtDur, fmtPhone, startOfTodayISO } from "../lib/format";
 import { sendSms } from "../lib/api";
 import { useHostData } from "../lib/useHostData";
 import { PartyCard, PartyForm, PartyInput, partyText, TextSheet } from "../components/party";
-import { FloorCanvas, Legend, TablePicker, tableStates } from "../components/floor";
+import { FloorCanvas, Legend, RoomTabs, TablePicker, tableStates } from "../components/floor";
 import { Chips, Sheet, Spinner, useTick, useToast } from "../components/ui";
 import ReservationsView from "./Reservations";
 
@@ -32,6 +32,11 @@ export default function Board() {
   const [tableSheet, setTableSheet] = useState<DiningTable | null>(null);
   const [walkIn, setWalkIn] = useState<DiningTable | null>(null);
   const isManager = role === "owner" || role === "manager";
+  const rooms = useMemo(() => roomList(business.rooms, tables), [business.rooms, tables]);
+  const [room, setRoom] = useState<string>(() => sessionStorage.getItem("mesa.room") || "");
+  const curRoom = rooms.includes(room) ? room : rooms[0];
+  const pickRoom = (r: string) => { setRoom(r); try { sessionStorage.setItem("mesa.room", r); } catch { /* */ } };
+  const roomTables = tables.filter(t => roomOf(t) === curRoom);
 
   const info = useMemo(() => tableStates(tables, parties || [], todayRes), [tables, parties, todayRes]);
   const tableLabel = (id?: string | null) => tables.find(t => t.id === id)?.label || null;
@@ -99,7 +104,7 @@ export default function Board() {
   }
 
   /** Seat button: choose a table first if the floor plan is set up. */
-  const startSeat = (p: Party) => (tables.length ? setPick({ party: p }) : seatParty(p, null));
+  const startSeat = (p: Party) => (seatable.length ? setPick({ party: p }) : seatParty(p, null));
 
   /* ---------- views ---------- */
   const today = startOfTodayISO();
@@ -116,7 +121,12 @@ export default function Board() {
     return { active, seated, removed, avgWait, guests: active.reduce((n, p) => n + p.size, 0) };
   }, [parties, today]);
 
-  const openTables = tables.filter(t => info[t.id]?.state === "open").length;
+  const seatable = tables.filter(isSeatable);
+  const openTables = seatable.filter(t => info[t.id]?.state === "open").length;
+  const openByRoom = Object.fromEntries(rooms.map(r => {
+    const ts = seatable.filter(t => roomOf(t) === r);
+    return [r, ts.length ? `${ts.filter(t => info[t.id]?.state === "open").length}/${ts.length}` : ""];
+  }));
   const upcoming = todayRes.filter(r => resIsOpen(r) && new Date(r.starts_at).getTime() > Date.now() - 30 * 60000).length;
   const rows = tab === "active" ? active : tab === "seated" ? seated : removed;
 
@@ -133,8 +143,8 @@ export default function Board() {
         <div className="stats">
           <div className="stat"><b>{active.length}</b><span>{active.length === 1 ? "party" : "parties"} waiting</span></div>
           <div className="stat"><b>{guests}</b><span>guests</span></div>
-          {tables.length > 0
-            ? <div className="stat"><b>{openTables}</b><span>of {tables.length} tables open</span></div>
+          {seatable.length > 0
+            ? <div className="stat"><b>{openTables}</b><span>of {seatable.length} tables open</span></div>
             : <div className="stat"><b>{avgWait == null ? "–" : fmtDur(avgWait)}</b><span>avg wait</span></div>}
         </div>
         <nav className="views" aria-label="Host views">
@@ -193,7 +203,12 @@ export default function Board() {
                 : "Ask a manager to set up the floor plan in Settings."}
             </div>
           ) : tables.length > 0 && <>
-            <div className="floor-wrap"><FloorCanvas tables={tables} info={info} onSelect={id => { const t = tables.find(x => x.id === id); if (t) setTableSheet(t); }} /></div>
+            {rooms.length > 1 && <RoomTabs rooms={rooms} room={curRoom} onChange={pickRoom} counts={openByRoom} />}
+            <div className="floor-wrap">
+              {roomTables.length
+                ? <FloorCanvas tables={roomTables} info={info} fitKey={curRoom} onSelect={id => { const t = tables.find(x => x.id === id); if (t) setTableSheet(t); }} />
+                : <div className="empty">No tables in {curRoom} yet.{isManager && <><br /><Link to="/settings/floor" className="linkish">Add some in the floor plan editor</Link></>}</div>}
+            </div>
             <Legend />
           </>}
         </main>
@@ -201,7 +216,7 @@ export default function Board() {
 
       {/* ---------- RESERVATIONS ---------- */}
       {view === "reservations" && !d.needsUpdate && (
-        <ReservationsView tables={tables} onSeat={r => (tables.length ? setPick({ reservation: r }) : seatReservation(r, null))} />
+        <ReservationsView tables={tables} onSeat={r => (seatable.length ? setPick({ reservation: r }) : seatReservation(r, null))} />
       )}
 
       {/* ---------- sheets ---------- */}
@@ -220,7 +235,7 @@ export default function Board() {
       {pick && (
         <TablePicker
           title={pick.moving ? `Move ${pick.party?.name}` : `Seat ${pick.party?.name || pick.reservation?.name}`}
-          size={pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info}
+          size={pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info} rooms={business.rooms}
           suggested={pick.reservation?.table_id}
           onClose={() => setPick(null)}
           onPick={id => {
@@ -239,7 +254,7 @@ export default function Board() {
         const close = () => setTableSheet(null);
         return (
           <Sheet title={`Table ${t.label}`} onClose={close}>
-            <p className="small" style={{ marginTop: -8 }}>{t.seats} seats{t.section ? `, ${t.section}` : ""}</p>
+            <p className="small" style={{ marginTop: -8 }}>{t.seats} seats, {roomOf(t)}{t.section ? `, ${t.section}` : ""}</p>
             {party && <div className="card" style={{ marginTop: 8 }}>
               <div className="serif" style={{ fontSize: 24 }}>{party.name}</div>
               <div className="small">Party of {party.size} · seated {fmtDur(Math.floor((Date.now() - new Date(party.seated_at!).getTime()) / 60000))} ago{party.phone ? ` · ${fmtPhone(party.phone)}` : ""}</div>
@@ -285,7 +300,7 @@ export default function Board() {
               <a className="btn ghost" href={`tel:${menu.phone}`}>Call {fmtPhone(menu.phone)}</a>
             </>}
             <button className="btn ghost" onClick={() => { setForm({ party: menu }); setMenu(null); }}>Edit party</button>
-            {menu.status === "seated" && tables.length > 0 && !menu.cleared_at &&
+            {menu.status === "seated" && seatable.length > 0 && !menu.cleared_at &&
               <button className="btn ghost" onClick={() => { setPick({ party: menu, moving: true }); setMenu(null); }}>{menu.table_id ? "Move to another table" : "Assign a table"}</button>}
             {isActive(menu) && <>
               <button className="btn ghost" onClick={() => { update(menu, { status: "cancelled" }, "Removed from waitlist"); setMenu(null); }}>Left or cancelled</button>
