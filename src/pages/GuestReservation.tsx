@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { BrandHero } from "../components/BrandHero";
 import { applyBrand } from "../App";
 import { supabase } from "../lib/supabase";
 import { Spinner } from "../components/ui";
@@ -7,6 +8,7 @@ import { Spinner } from "../components/ui";
 interface R {
   business: string; brand_color: string; slug: string; timezone: string;
   name: string; size: number; starts_at: string; status: string; can_cancel: boolean;
+  cover_url?: string | null; logo_url?: string | null;
 }
 
 export default function GuestReservation() {
@@ -42,10 +44,9 @@ export default function GuestReservation() {
 
   return (
     <>
-      <div className="hero">
-        <h1>{r.business}</h1>
+      <BrandHero name={r.business} cover={r.cover_url} logo={r.logo_url}>
         <p style={{ margin: "6px 0 0", opacity: .85 }}>{cancelled ? "Reservation cancelled" : `You're booked, ${r.name}`}</p>
-      </div>
+      </BrandHero>
       <div className="page center">
         <div className="card" style={{ marginTop: 0 }}>
           <div className="serif" style={{ fontSize: 30 }}>{time}</div>

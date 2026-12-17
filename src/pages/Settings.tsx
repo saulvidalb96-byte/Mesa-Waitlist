@@ -6,6 +6,8 @@ import { friendlyError, supabase } from "../lib/supabase";
 import { addStaff } from "../lib/api";
 import type { Business, Member, Role } from "../lib/types";
 import { Chips, useToast } from "../components/ui";
+import { BrandHero } from "../components/BrandHero";
+import { uploadBrandImage } from "../lib/branding";
 
 export default function Settings() {
   const { business, role, memberships, switchTo, reload, session } = useBiz();
@@ -128,11 +130,60 @@ export default function Settings() {
         </div>
       )}
 
+      {isManager && <BrandingSettings business={business} onSaved={reload} />}
+
       {isManager && <BookingSettings business={business} onSaved={reload} />}
 
       {role === "owner" && <Staff businessId={business.id} me={session.user.id} />}
 
       <Account email={session.user.email || ""} />
+    </div>
+  );
+}
+
+/* ---------- branding ---------- */
+function BrandingSettings({ business, onSaved }: { business: Business; onSaved: () => Promise<void> }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<"" | "cover" | "logo">("");
+  if (business.cover_url === undefined) return (
+    <div className="card"><h3>Branding</h3>
+      <p className="small">Run <b>update-005-branding.sql</b> in Supabase's SQL Editor, then refresh this page to add your restaurant's photo and logo.</p></div>
+  );
+
+  async function setImage(kind: "cover" | "logo", file: File | null) {
+    setBusy(kind);
+    try {
+      const url = file ? await uploadBrandImage(business.id, file, kind) : null;
+      const { error } = await supabase.from("businesses").update(kind === "cover" ? { cover_url: url } : { logo_url: url }).eq("id", business.id);
+      if (error) throw error;
+      await onSaved();
+      toast(file ? (kind === "cover" ? "Photo updated" : "Logo updated") : (kind === "cover" ? "Photo removed" : "Logo removed"));
+    } catch (e) { toast(friendlyError(e)); }
+    finally { setBusy(""); }
+  }
+  const picker = (kind: "cover" | "logo", label: string) => (
+    <label className={`btn ${kind === "cover" ? "primary" : "ghost"} block`} style={{ marginTop: 8, cursor: "pointer" }}>
+      {busy === kind ? "Uploading…" : label}
+      <input type="file" accept="image/*" hidden disabled={!!busy}
+        onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setImage(kind, f); }} />
+    </label>
+  );
+
+  return (
+    <div className="card">
+      <h3>Branding</h3>
+      <p className="small">Your photo and logo appear at the top of your booking page, check-in page and guests' spot-in-line page.</p>
+      <div className="brand-preview">
+        <BrandHero name={business.name} cover={business.cover_url} logo={business.logo_url}>
+          <p style={{ margin: "6px 0 0", opacity: .85 }}>Reserve a table</p>
+        </BrandHero>
+      </div>
+      {picker("cover", business.cover_url ? "Change restaurant photo" : "Upload restaurant photo")}
+      {business.cover_url && <button className="btn ghost block" style={{ marginTop: 8 }} disabled={!!busy} onClick={() => setImage("cover", null)}>Remove photo</button>}
+      <p className="small">A wide photo works best: your dining room, bar or front of the restaurant. Your name sits over the bottom of it.</p>
+      {picker("logo", business.logo_url ? "Change logo" : "Upload logo (optional)")}
+      {business.logo_url && <button className="btn ghost block" style={{ marginTop: 8 }} disabled={!!busy} onClick={() => setImage("logo", null)}>Remove logo</button>}
+      <p className="small">A white or light logo on a clear (PNG) background shows best over the photo.</p>
     </div>
   );
 }

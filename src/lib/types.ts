@@ -26,6 +26,8 @@ export interface Business {
   booking_days_ahead?: number;
   booking_closed_days?: number[];
   booking_note?: string | null;
+  cover_url?: string | null;
+  logo_url?: string | null;
 }
 
 export interface Membership {

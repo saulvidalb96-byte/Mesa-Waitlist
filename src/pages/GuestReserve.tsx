@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { BrandHero } from "../components/BrandHero";
 import { applyBrand } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import { toE164 } from "../lib/format";
@@ -8,7 +9,7 @@ import { Chips, Spinner } from "../components/ui";
 interface Info {
   name: string; brand_color: string; enabled: boolean; open: string; last: string; slot_min: number;
   min_party: number; max_party: number; days_ahead: number; closed_days: number[]; note: string | null;
-  timezone: string; today: string;
+  timezone: string; today: string; cover_url?: string | null; logo_url?: string | null;
 }
 interface Slot { time: string; starts_at: string; available: boolean }
 
@@ -83,10 +84,9 @@ export default function GuestReserve() {
 
   return (
     <>
-      <div className="hero">
-        <h1>{info.name}</h1>
+      <BrandHero name={info.name} cover={info.cover_url} logo={info.logo_url}>
         <p style={{ margin: "6px 0 0", opacity: .85 }}>Reserve a table</p>
-      </div>
+      </BrandHero>
       <div className="page" style={{ maxWidth: 620 }}>
         {!info.enabled ? (
           <div className="card center"><h3>Online reservations are closed</h3><p className="small">Please call the restaurant to book.</p></div>

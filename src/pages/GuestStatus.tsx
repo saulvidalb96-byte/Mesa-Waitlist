@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { BrandHero } from "../components/BrandHero";
 import { applyBrand } from "../App";
 import { supabase } from "../lib/supabase";
 import { fmtDur, minutesSince } from "../lib/format";
@@ -9,6 +10,7 @@ interface Status {
   business: string; brand_color: string; name: string; size: number;
   status: "waiting" | "notified" | "seated" | "cancelled" | "noshow";
   quote_min: number | null; added_at: string; position: number | null;
+  cover_url?: string | null; logo_url?: string | null;
 }
 
 export default function GuestStatus() {
@@ -51,10 +53,9 @@ export default function GuestStatus() {
 
   return (
     <>
-      <div className="hero">
-        <h1>{s.business}</h1>
+      <BrandHero name={s.business} cover={s.cover_url} logo={s.logo_url}>
         <p style={{ margin: "6px 0 0", opacity: .9 }}>Hi {s.name} · party of {s.size}</p>
-      </div>
+      </BrandHero>
       <div className="page center">
         {s.status === "waiting" && <>
           <p className="small" style={{ marginTop: 10 }}>YOUR PLACE IN LINE</p>

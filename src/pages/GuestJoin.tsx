@@ -1,11 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { BrandHero } from "../components/BrandHero";
 import { applyBrand } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import { toE164 } from "../lib/format";
 import { Chips, Spinner } from "../components/ui";
 
-interface Info { name: string; brand_color: string; open: boolean; waiting: number }
+interface Info { name: string; brand_color: string; open: boolean; waiting: number; cover_url?: string | null; logo_url?: string | null }
 
 export default function GuestJoin() {
   const { slug = "" } = useParams();
@@ -44,12 +45,11 @@ export default function GuestJoin() {
 
   return (
     <>
-      <div className="hero">
-        <h1>{info.name}</h1>
+      <BrandHero name={info.name} cover={info.cover_url} logo={info.logo_url}>
         <p style={{ margin: "6px 0 0", opacity: .9 }}>
           {info.waiting === 0 ? "No wait right now" : `${info.waiting} ${info.waiting === 1 ? "party" : "parties"} waiting`}
         </p>
-      </div>
+      </BrandHero>
       <div className="page">
         {!info.open ? (
           <div className="card center"><h3>Online check-in is closed</h3><p className="small">Please see the host stand to join the waitlist.</p></div>
