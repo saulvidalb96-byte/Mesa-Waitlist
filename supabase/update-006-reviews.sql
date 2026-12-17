@@ -16,6 +16,13 @@ alter table public.businesses add constraint businesses_sms_review_check
 
 alter table public.parties add column if not exists review_asked_at timestamptz;
 
+-- When a table is marked bussed: ask the host to send the review text, send it, or do nothing.
+alter table public.businesses add column if not exists review_trigger text not null default 'prompt';
+alter table public.businesses drop constraint if exists businesses_review_trigger_check;
+alter table public.businesses add constraint businesses_review_trigger_check
+  check (review_trigger in ('prompt','auto','off'));
+
+
 -- ---------- Feedback (one per visit) ----------
 create table if not exists public.feedback (
   id                uuid primary key default gen_random_uuid(),

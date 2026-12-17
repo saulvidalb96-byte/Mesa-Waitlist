@@ -30,6 +30,7 @@ export interface Business {
   logo_url?: string | null;
   google_review_url?: string | null;
   sms_review?: string;
+  review_trigger?: "prompt" | "auto" | "off";
 }
 
 export interface Membership {

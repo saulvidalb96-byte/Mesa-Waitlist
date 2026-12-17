@@ -380,6 +380,7 @@ function ReviewSettings({ business, onSaved }: { business: Business; onSaved: ()
   const ready = business.sms_review !== undefined;
   const [url, setUrl] = useState(business.google_review_url || "");
   const [msg, setMsg] = useState(business.sms_review || DEFAULT_REVIEW_SMS);
+  const [trigger, setTrigger] = useState<"prompt" | "auto" | "off">(business.review_trigger || "prompt");
   const [busy, setBusy] = useState(false);
   const [items, setItems] = useState<Feedback[] | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -397,7 +398,7 @@ function ReviewSettings({ business, onSaved }: { business: Business; onSaved: ()
     if (u && !/^https:\/\/\S+$/i.test(u)) return toast("Paste the full Google link, starting with https://");
     if (!msg.includes("{link}")) return toast("Keep {link} in the message so guests can open the feedback page.");
     setBusy(true);
-    const { error } = await supabase.from("businesses").update({ google_review_url: u || null, sms_review: msg.trim() }).eq("id", business.id);
+    const { error } = await supabase.from("businesses").update({ google_review_url: u || null, sms_review: msg.trim(), ...(business.review_trigger !== undefined ? { review_trigger: trigger } : {}) }).eq("id", business.id);
     setBusy(false);
     if (error) return toast(friendlyError(error));
     await onSaved();
@@ -421,6 +422,17 @@ function ReviewSettings({ business, onSaved }: { business: Business; onSaved: ()
       <label className="f" htmlFor="gurl">Google review link</label>
       <input id="gurl" className="in" inputMode="url" placeholder="https://g.page/r/…/review" value={url} onChange={e => setUrl(e.target.value)} />
       <p className="small">In your Google Business Profile, tap <b>Ask for reviews</b> (or <b>Get more reviews</b>) and copy the link.</p>
+      {business.review_trigger !== undefined && <>
+        <label className="f">When a table is marked bussed</label>
+        <div className="chips">
+          {([["prompt", "Show host the text"], ["auto", "Send automatically"], ["off", "Do nothing"]] as const).map(([v, l]) => (
+            <button type="button" key={v} className={`chip ${trigger === v ? "on" : ""}`} onClick={() => setTrigger(v)}>{l}</button>
+          ))}
+        </div>
+        <p className="small">{trigger === "prompt" ? "The review text pops up for the party that just left. The host taps Send, or closes it to skip."
+          : trigger === "auto" ? "The review text goes out on its own to the party that just left, if they gave a phone number."
+          : "Hosts can still tap Ask for review on a seated party's card."}</p>
+      </>}
       <label className="f" htmlFor="rmsg">Review text</label>
       <textarea id="rmsg" className="in" maxLength={320} rows={3} value={msg} onChange={e => setMsg(e.target.value)} />
       <p className="small">Preview: {preview}</p>

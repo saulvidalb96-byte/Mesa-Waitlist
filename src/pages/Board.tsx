@@ -5,7 +5,7 @@ import { friendlyError, supabase } from "../lib/supabase";
 import type { DiningTable, Party, Reservation, Status } from "../lib/types";
 import { isActive, isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
 import { fmtDur, fmtPhone, startOfTodayISO } from "../lib/format";
-import { sendReviewSms, sendSms } from "../lib/api";
+import { sendReviewSms, sendSms, smsEnabled } from "../lib/api";
 import { useHostData } from "../lib/useHostData";
 import { PartyCard, PartyForm, PartyInput, partyText, reviewText, TextSheet } from "../components/party";
 import { FloorCanvas, Legend, RoomTabs, TablePicker, tableStates } from "../components/floor";
@@ -69,7 +69,30 @@ export default function Board() {
     if (t?.needs_bussing) {
       await supabase.from("dining_tables").update({ needs_bussing: false }).eq("id", t.id);
       d.upsertTable({ ...t, needs_bussing: false });
+      reviewAfterBussing(t.id);
     }
+  }
+  /** Table just got bussed: the party that last ate there gets the review text (per Settings). */
+  async function reviewAfterBussing(tableId: string) {
+    const mode = business.review_trigger || "prompt";
+    if (!reviewsOn || mode === "off") return;
+    const recent = Date.now() - 4 * 3600 * 1000;
+    const p = (parties || [])
+      .filter(x => x.table_id === tableId && x.status === "seated" && x.cleared_at && x.phone && !x.review_asked_at
+        && new Date(x.cleared_at).getTime() > recent)
+      .sort((a, b) => new Date(b.cleared_at!).getTime() - new Date(a.cleared_at!).getTime())[0];
+    if (!p) return;
+    if (mode === "auto" && await smsEnabled()) {
+      const { data: token, error } = await supabase.rpc("request_feedback", { p_party: p.id });
+      if (!error && token) {
+        try {
+          await sendReviewSms(p.id);
+          d.upsertParty({ ...p, review_asked_at: new Date().toISOString() });
+          return toast(`Review text sent to ${p.name.split(" ")[0]}`);
+        } catch { /* fall through: let the host send it */ }
+      }
+    }
+    askReview(p);
   }
   async function seatParty(p: Party, tableId: string | null) {
     const ok = await update(p, { status: "seated", ...(tables.length ? { table_id: tableId } : {}) },
