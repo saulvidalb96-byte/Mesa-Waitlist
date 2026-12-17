@@ -1,7 +1,7 @@
 // POST /api/invite-staff { businessId, email, password, role }
 // Owner-only. Creates a login (or reuses an existing one) and adds it to the business.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adminClient, caller, json, roleIn, UUID } from "../lib/shared";
+import { adminClient, caller, lastAuthError, json, roleIn, UUID } from "../lib/shared";
 
 async function findUserIdByEmail(admin: SupabaseClient, email: string): Promise<string | null> {
   for (let page = 1; page <= 20; page++) {
@@ -19,7 +19,7 @@ export default async (req: Request) => {
   const admin = adminClient();
   if (!admin) return json(500, { error: "Server is missing its Supabase settings." });
   const user = await caller(req, admin);
-  if (!user) return json(401, { error: "Please sign in again." });
+  if (!user) return json(401, { error: "Please sign in again.", detail: lastAuthError || "no login token was sent" });
 
   let input: { businessId?: string; email?: string; password?: string; role?: string };
   try { input = await req.json(); } catch { return json(400, { error: "Bad request" }); }

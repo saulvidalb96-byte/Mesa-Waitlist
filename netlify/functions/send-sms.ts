@@ -1,7 +1,7 @@
 // POST /api/send-sms  { partyId, kind: "ready" | "added" }                    → waitlist text
 // POST /api/send-sms  { reservationId, kind: "res_confirm" | "res_reminder" } → reservation text
 // GET  /api/send-sms                                                         → { enabled } (are Twilio keys set?)
-import { adminClient, caller, json, roleIn, UUID } from "../lib/shared";
+import { adminClient, caller, lastAuthError, json, roleIn, UUID } from "../lib/shared";
 import { fillTemplate, resDateTime, statusLink } from "../../src/lib/template";
 
 const DAILY_LIMIT_PER_BUSINESS = 500;
@@ -32,7 +32,7 @@ export default async (req: Request) => {
   const admin = adminClient();
   if (!admin) return json(500, { error: "Server is missing its Supabase settings." });
   const user = await caller(req, admin);
-  if (!user) return json(401, { error: "Please sign in again." });
+  if (!user) return json(401, { error: "Please sign in again.", detail: lastAuthError || "no login token was sent" });
 
   let input: { partyId?: string; reservationId?: string; kind?: string };
   try { input = await req.json(); } catch { return json(400, { error: "Bad request" }); }

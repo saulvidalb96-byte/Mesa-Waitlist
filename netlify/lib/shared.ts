@@ -17,12 +17,15 @@ export function adminClient(): SupabaseClient | null {
   });
 }
 
+export let lastAuthError = "";
 /** The signed-in staff member making this request, from their Supabase token. */
 export async function caller(req: Request, admin: SupabaseClient): Promise<User | null> {
+  lastAuthError = "";
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return null;
   const { data, error } = await admin.auth.getUser(token);
-  return error ? null : data.user;
+  if (error) { lastAuthError = error.message; console.error("auth.getUser failed:", error.status, error.message); return null; }
+  return data.user;
 }
 
 export async function roleIn(admin: SupabaseClient, businessId: string, userId: string): Promise<string | null> {
