@@ -27,7 +27,7 @@ export function tableStates(tables: DiningTable[], parties: Party[], reservation
       out[t.id] = { state: "seated", party, line1: firstName(party.name), line2: `${party.size} · ${fmtDur(m)}`, late: m > 120 };
       continue;
     }
-    if (t.needs_bussing) { out[t.id] = { state: "bussing", line1: "Bus", line2: "" }; continue; }
+    if (t.needs_bussing) { out[t.id] = { state: "bussing", line1: "Bussing", line2: "" }; continue; }
     const res = reservations
       .filter(r => r.table_id === t.id && resIsOpen(r))
       .map(r => ({ r, mins: (new Date(r.starts_at).getTime() - now) / 60000 }))
@@ -299,7 +299,7 @@ export function Legend() {
       <span><i />Open</span>
       <span><i className="seated" />Seated</span>
       <span><i className="reserved" />Reserved soon</span>
-      <span><i className="bussing" />Needs bussing</span>
+      <span><i className="bussing" />Cleared, needs bussing</span>
     </div>
   );
 }

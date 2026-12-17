@@ -12,6 +12,8 @@ import FloorEditor from "./pages/FloorEditor";
 import GuestStatus from "./pages/GuestStatus";
 import GuestJoin from "./pages/GuestJoin";
 import Terms, { Privacy } from "./pages/Terms";
+import GuestReserve from "./pages/GuestReserve";
+import GuestReservation from "./pages/GuestReservation";
 
 export const APP_NAME = "Mesa";
 
@@ -37,6 +39,8 @@ export default function App() {
     <Routes>
       <Route path="/s/:token" element={<GuestStatus />} />
       <Route path="/join/:slug" element={<GuestJoin />} />
+      <Route path="/reserve/:slug" element={<GuestReserve />} />
+      <Route path="/r/:token" element={<GuestReservation />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/terms/:slug" element={<Terms />} />
       <Route path="/privacy" element={<Privacy />} />

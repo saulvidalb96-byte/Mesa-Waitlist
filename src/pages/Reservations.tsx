@@ -111,7 +111,7 @@ export default function ReservationsView({ tables, onSeat }: { tables: DiningTab
           <p className="small" style={{ marginTop: -8 }}>{new Date(menu.starts_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{label(menu.table_id) ? `, table ${label(menu.table_id)}` : ""}</p>
           <div className="stack">
             {resIsOpen(menu) && <button className="btn seat" onClick={() => { onSeat(menu); setMenu(null); }}>Seat now</button>}
-            {menu.phone && resIsOpen(menu) && <>
+            {menu.phone && resIsOpen(menu) && menu.sms_consent !== false && <>
               <button className="btn ghost" onClick={() => { setText({ r: menu, kind: "res_confirm" }); setMenu(null); }}>Text confirmation</button>
               <button className="btn ghost" onClick={() => { setText({ r: menu, kind: "res_reminder" }); setMenu(null); }}>Text reminder</button>
             </>}
@@ -153,6 +153,8 @@ function ResCard({ r, table, onSeat, onText, onMenu }: { r: Reservation; table?:
         {r.status === "seated" && <span className="tag green">Seated</span>}
         {r.status === "cancelled" && <span className="tag">Cancelled</span>}
         {r.status === "noshow" && <span className="tag red">No-show</span>}
+        {r.source === "online" && <span className="tag brand">Booked online</span>}
+        {r.phone && r.sms_consent === false && <span className="tag">No texts</span>}
         {r.confirmed_at && <span className="tag gold">Confirmation sent</span>}
         {r.reminded_at && <span className="tag gold">Reminder sent</span>}
         {r.tags.map(t => <span className="tag" key={t}>{t}</span>)}
@@ -160,7 +162,9 @@ function ResCard({ r, table, onSeat, onText, onMenu }: { r: Reservation; table?:
       {r.notes && <div className="notes">{r.notes}</div>}
       {onSeat ? (
         <div className="actions">
-          <button className="btn text" disabled={!r.phone} onClick={onText}>{!r.phone ? "No phone" : r.confirmed_at ? "Remind" : "Confirm"}</button>
+          {r.phone && r.sms_consent === false
+            ? <a className="btn text" href={`tel:${r.phone}`}>Call</a>
+            : <button className="btn text" disabled={!r.phone} onClick={onText}>{!r.phone ? "No phone" : r.confirmed_at ? "Remind" : "Confirm"}</button>}
           <button className="btn seat" onClick={onSeat}>Seat</button>
           <button className="btn more" onClick={onMenu} aria-label="More options">⋯</button>
         </div>
@@ -185,7 +189,7 @@ function ResForm({ business, r, day, tables, existing, onSaved, onClose }: {
   })();
   const [name, setName] = useState(r?.name || "");
   const [phone, setPhone] = useState(r?.phone ? fmtPhone(r.phone) : "");
-  const [consent, setConsent] = useState(Boolean(r?.phone));
+  const [consent, setConsent] = useState(Boolean(r?.phone) && r?.sms_consent !== false);
   const [size, setSize] = useState(r?.size || 2);
   const [date, setDate] = useState(ymd(start));
   const [time, setTime] = useState(() => { const t = hm(start); return SLOTS.includes(t) ? t : "18:00"; });
@@ -211,11 +215,12 @@ function ResForm({ business, r, day, tables, existing, onSaved, onClose }: {
     if (!name.trim()) return setErr("Add the guest's name.");
     const p = toE164(phone);
     if (p === "invalid") return setErr("That phone number looks short. Use 10 digits, or leave it blank.");
-    if (p && !consent) return setErr("Ask the guest if we can text them and check the box, or leave the phone blank.");
+    if (p && !consent && r?.source !== "online") return setErr("Ask the guest if we can text them and check the box, or leave the phone blank.");
     if (isNaN(startsAt.getTime())) return setErr("Choose a date and time.");
     setBusy(true);
     const row = { name: name.trim(), phone: p, size, starts_at: startsAt.toISOString(), duration_min: duration,
-      table_id: tableId || null, notes: notes.trim() || null, tags };
+      table_id: tableId || null, notes: notes.trim() || null, tags,
+      ...(r && r.sms_consent !== undefined ? { sms_consent: Boolean(p && consent) } : {}) };
     const q = r
       ? supabase.from("reservations").update(row).eq("id", r.id).select().single()
       : supabase.from("reservations").insert({ ...row, business_id: business.id }).select().single();

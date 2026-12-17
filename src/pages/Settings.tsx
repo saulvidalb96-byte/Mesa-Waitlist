@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { applyBrand, APP_NAME, useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import { addStaff } from "../lib/api";
-import type { Member, Role } from "../lib/types";
+import type { Business, Member, Role } from "../lib/types";
 import { Chips, useToast } from "../components/ui";
 
 export default function Settings() {
@@ -128,10 +128,109 @@ export default function Settings() {
         </div>
       )}
 
+      {isManager && <BookingSettings business={business} onSaved={reload} />}
+
       {role === "owner" && <Staff businessId={business.id} me={session.user.id} />}
 
       <Account email={session.user.email || ""} />
     </div>
+  );
+}
+
+/* ---------- online reservations ---------- */
+const TIMES = Array.from({ length: 37 }, (_, i) => { const m = 5 * 60 + i * 30; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; });
+const tl = (hm: string) => { const [h, m] = hm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function BookingSettings({ business, onSaved }: { business: Business; onSaved: () => Promise<void> }) {
+  const toast = useToast();
+  const ready = business.booking_enabled !== undefined;
+  const [on, setOn] = useState(!!business.booking_enabled);
+  const [open, setOpen] = useState((business.booking_open || "07:00").slice(0, 5));
+  const [last, setLast] = useState((business.booking_last || "14:30").slice(0, 5));
+  const [slotMin, setSlotMin] = useState(business.booking_slot_min || 30);
+  const [cap, setCap] = useState(business.booking_cap || 20);
+  const [minP, setMinP] = useState(business.booking_min_party || 1);
+  const [maxP, setMaxP] = useState(business.booking_max_party || 10);
+  const [ahead, setAhead] = useState(business.booking_days_ahead || 30);
+  const [closed, setClosed] = useState<number[]>(business.booking_closed_days || []);
+  const [note, setNote] = useState(business.booking_note || "");
+  const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState("");
+  const link = `${location.origin}/reserve/${business.slug}`;
+  useEffect(() => { QRCode.toDataURL(link, { width: 600, margin: 1, color: { dark: "#2B1A12" } }).then(setQr); }, [link]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (last < open) return toast("Last seating has to be after the first seating.");
+    if (maxP < minP) return toast("Largest party has to be at least the smallest party.");
+    setBusy(true);
+    const { error } = await supabase.from("businesses").update({
+      booking_enabled: on, booking_open: open, booking_last: last, booking_slot_min: slotMin, booking_cap: cap,
+      booking_min_party: minP, booking_max_party: maxP, booking_days_ahead: ahead, booking_closed_days: closed,
+      booking_note: note.trim() || null,
+    }).eq("id", business.id);
+    setBusy(false);
+    if (error) return toast(friendlyError(error));
+    await onSaved();
+    toast(on ? "Online reservations saved and open" : "Online reservation settings saved");
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(link); toast("Link copied"); } catch { toast("Press and hold the link to copy it"); }
+  }
+  const num = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, parseInt(v) || lo));
+
+  if (!ready) return (
+    <div className="card"><h3>Online reservations</h3>
+      <p className="small">Run <b>update-004-online-booking.sql</b> in Supabase's SQL Editor, then refresh this page to set up your booking link.</p></div>
+  );
+
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>Online reservations</h3>
+      <p className="small">Share a link or QR code so guests can book a table themselves. Their bookings show up in the Reservations tab right away.</p>
+      <label className="switch" style={{ marginTop: 10 }}>
+        <span><b style={{ fontWeight: 500 }}>Let guests book online</b></span>
+        <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />
+      </label>
+
+      <div className="two">
+        <div><label className="f" htmlFor="bo">First seating</label>
+          <select id="bo" className="in" value={open} onChange={e => setOpen(e.target.value)}>{TIMES.map(t => <option key={t} value={t}>{tl(t)}</option>)}</select></div>
+        <div><label className="f" htmlFor="bl">Last seating</label>
+          <select id="bl" className="in" value={last} onChange={e => setLast(e.target.value)}>{TIMES.map(t => <option key={t} value={t}>{tl(t)}</option>)}</select></div>
+      </div>
+      <label className="f">Times every</label>
+      <Chips options={[15, 30, 60]} value={slotMin} onChange={setSlotMin} label={v => `${v} min`} />
+      <label className="f" htmlFor="bc">Most guests per time slot</label>
+      <input id="bc" className="in" type="number" inputMode="numeric" min={1} max={500} value={cap} onChange={e => setCap(num(e.target.value, 1, 500))} style={{ maxWidth: 140 }} />
+      <p className="small">Once this many guests are booked for a time, it stops showing online. Your staff can still add more.</p>
+      <div className="two">
+        <div><label className="f" htmlFor="bmin">Smallest party online</label>
+          <input id="bmin" className="in" type="number" inputMode="numeric" min={1} max={99} value={minP} onChange={e => setMinP(num(e.target.value, 1, 99))} /></div>
+        <div><label className="f" htmlFor="bmax">Largest party online</label>
+          <input id="bmax" className="in" type="number" inputMode="numeric" min={1} max={99} value={maxP} onChange={e => setMaxP(num(e.target.value, 1, 99))} /></div>
+      </div>
+      <label className="f" htmlFor="ba">How far ahead guests can book (days)</label>
+      <input id="ba" className="in" type="number" inputMode="numeric" min={1} max={365} value={ahead} onChange={e => setAhead(num(e.target.value, 1, 365))} style={{ maxWidth: 140 }} />
+      <label className="f">Closed days</label>
+      <div className="chips">
+        {DAYS.map((d, i) => (
+          <button key={d} type="button" className={`chip ${closed.includes(i) ? "on" : ""}`}
+            onClick={() => setClosed(c => (c.includes(i) ? c.filter(x => x !== i) : [...c, i]))}>{d}</button>
+        ))}
+      </div>
+      <label className="f" htmlFor="bn">Note for guests (optional)</label>
+      <textarea id="bn" className="in" maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="We hold tables for 15 minutes. For parties over 10, please call (360) 232-8593." />
+      <button className="btn primary block" style={{ marginTop: 16 }} disabled={busy}>{busy ? "Saving…" : "Save online reservations"}</button>
+
+      <label className="f" style={{ marginTop: 22 }}>Your booking link</label>
+      <div className="link-box"><span style={{ flex: 1 }}>{link}</span><button type="button" className="btn ghost sm" onClick={copy}>Copy</button></div>
+      <p className="small">Put it in your Instagram bio, Google Business profile and website.</p>
+      {qr && <img className="qr" src={qr} alt="QR code for online reservations" />}
+      {qr && <a className="btn ghost block" href={qr} download={`${business.slug}-reservations-qr.png`}>Download QR code</a>}
+      <a className="btn ghost block" style={{ marginTop: 8 }} href={link} target="_blank" rel="noopener">Preview the booking page</a>
+    </form>
   );
 }
 

@@ -16,6 +16,16 @@ export interface Business {
   seat_options: string[];
   quote_options: number[];
   rooms?: string[];
+  booking_enabled?: boolean;
+  booking_open?: string;        // "07:00:00"
+  booking_last?: string;        // "14:30:00"
+  booking_slot_min?: number;
+  booking_cap?: number;
+  booking_min_party?: number;
+  booking_max_party?: number;
+  booking_days_ahead?: number;
+  booking_closed_days?: number[];
+  booking_note?: string | null;
 }
 
 export interface Membership {
@@ -82,6 +92,8 @@ export interface Reservation {
   party_id: string | null;
   confirmed_at: string | null;
   reminded_at: string | null;
+  sms_consent?: boolean;
+  email?: string | null;
 }
 
 export interface Member {

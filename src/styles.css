@@ -18,6 +18,8 @@
   --sage: #56715A;       /* seated */
   --sageSoft: #E9EFE8;
   --red: #A63A2C;
+  --bus: #DCE4EA;        /* cleared, waiting to be bussed */
+  --busInk: #4F6373;
   --redSoft: #F7E6E2;
   --serif: "Cormorant Garamond", "Cormorant", Georgia, serif;
   --sans: "Jost", "Futura", system-ui, sans-serif;
@@ -161,17 +163,19 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 .floor-svg .tbl .chair { fill: #E7DFD5; }
 .floor-svg .tbl .lbl { font-family: var(--serif); font-weight: 600; fill: var(--ink); }
 .floor-svg .tbl .sub { font-family: var(--sans); font-weight: 400; fill: var(--muted); }
-.floor-svg .tbl.seated .top-shape { fill: color-mix(in srgb, var(--brand) 14%, white); stroke: var(--brand); stroke-width: 2; }
-.floor-svg .tbl.seated .chair { fill: color-mix(in srgb, var(--brand) 45%, white); }
-.floor-svg .tbl.late .top-shape { stroke: var(--red); }
+.floor-svg .tbl.seated .top-shape { fill: var(--deep); stroke: var(--deep); stroke-width: 2; }
+.floor-svg .tbl.seated .chair { fill: color-mix(in srgb, var(--brand) 55%, white); }
+.floor-svg .tbl.seated .lbl, .floor-svg .tbl.seated .sub { fill: #FFF7EE; }
+.floor-svg .tbl.late .top-shape { stroke: var(--red); stroke-width: 3; }
 .floor-svg .tbl.reserved .top-shape { fill: var(--brassSoft); stroke: var(--brass); stroke-dasharray: 5 4; stroke-width: 2; }
-.floor-svg .tbl.bussing .top-shape { fill: url(#hatch); stroke: #9C9087; }
+.floor-svg .tbl.bussing .top-shape { fill: var(--bus); stroke: var(--busInk); stroke-width: 2; }
+.floor-svg .tbl.bussing .lbl, .floor-svg .tbl.bussing .sub { fill: var(--busInk); }
 .floor-svg .tbl.selected .top-shape { stroke: var(--deep); stroke-width: 3; }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); margin: 12px 4px 2px; font-weight: 300; }
 .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; border: 1.5px solid #B9AC9F; background: #fff; }
-.legend i.seated { background: color-mix(in srgb, var(--brand) 14%, white); border-color: var(--brand); }
+.legend i.seated { background: var(--deep); border-color: var(--deep); }
 .legend i.reserved { background: var(--brassSoft); border: 1.5px dashed var(--brass); }
-.legend i.bussing { background: repeating-linear-gradient(45deg, #EEE8E1 0 3px, #fff 3px 6px); border-color: #9C9087; }
+.legend i.bussing { background: var(--bus); border-color: var(--busInk); }
 
 .editor { display: grid; gap: 14px; grid-template-columns: 1fr; }
 @media (min-width: 900px) { .editor { grid-template-columns: 1fr 300px; align-items: start; } }
@@ -211,3 +215,15 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 .rooms button span { margin-left: 8px; font-size: 12px; opacity: .75; }
 .rooms .add { border-style: dashed; }
 @media (max-width: 600px) { .zoom { right: 6px; bottom: 6px; gap: 4px; } .zoom button { min-width: 32px; height: 32px; font-size: 17px; } .zoom button.fit { font-size: 12px; padding: 0 9px; } }
+
+/* ---------- guest booking ---------- */
+.day-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.day-strip .day { flex: none; width: 66px; padding: 9px 4px; border-radius: 12px; border: 1px solid var(--line); background: #fff; display: grid; gap: 1px; text-align: center; scroll-snap-align: start; }
+.day-strip .day span { font-size: 12px; color: var(--muted); }
+.day-strip .day b { font-family: var(--serif); font-size: 24px; font-weight: 600; font-variant-numeric: lining-nums; font-feature-settings: "lnum" 1; }
+.day-strip .day.on { background: var(--deep); border-color: var(--deep); color: #fff; }
+.day-strip .day.on span { color: rgba(255,255,255,.8); }
+.day-strip .day:disabled { opacity: .35; }
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.slot-grid .chip:disabled { opacity: .35; text-decoration: line-through; }
+.link-box { display: flex; gap: 8px; align-items: center; background: var(--soft); border-radius: 10px; padding: 10px 12px; word-break: break-all; font-size: 14px; }

@@ -34,6 +34,12 @@ export function friendlyError(e: unknown): string {
   if (/invalid phone/i.test(msg)) return "That phone number doesn't look right — use 10 digits.";
   if (/Invalid login credentials/i.test(msg)) return "Wrong email or password.";
   if (/Email not confirmed/i.test(msg)) return "Confirm your email first — check your inbox for the link.";
+  if (/online booking is closed/i.test(msg)) return "Online reservations are closed right now. Please call the restaurant.";
+  if (/just filled up/i.test(msg)) return "Someone just booked that time. Please choose another.";
+  if (/time is not available/i.test(msg)) return "That time isn't available. Please choose another.";
+  if (/already have a reservation that day/i.test(msg)) return "You already have a reservation that day. To change it, use the link from your first booking or call us.";
+  if (/party size not available online/i.test(msg)) return "That party size can't be booked online. Please call us.";
+  if (/too many online bookings/i.test(msg)) return "We're getting a lot of bookings right now. Please try again in a few minutes or call us.";
   if (/check-in is closed/i.test(msg)) return "Online check-in is closed right now — please see the host.";
   if (/too many check-ins/i.test(msg)) return "We're very busy — please see the host to join the list.";
   if (/business limit/i.test(msg)) return "You've reached the limit of businesses on this account.";
