@@ -96,7 +96,7 @@ export default function GuestReserve() {
 
             <label className="f">Party size</label>
             <Chips options={sizes} value={size} onChange={setSize} />
-            <p className="small" style={{ marginTop: 6 }}>Larger than {info.max_party}? Please call us.</p>
+            <div className="notes" style={{ marginTop: 10 }}>Need room for more than {info.max_party} guests? Please call the restaurant and we'll be happy to arrange it.</div>
 
             <label className="f">Date</label>
             <div className="day-strip" role="listbox" aria-label="Choose a date">

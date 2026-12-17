@@ -497,7 +497,7 @@ alter table public.businesses add column if not exists booking_last        time 
 alter table public.businesses add column if not exists booking_slot_min    int     not null default 30;
 alter table public.businesses add column if not exists booking_cap         int     not null default 20;   -- guests per time slot
 alter table public.businesses add column if not exists booking_min_party   int     not null default 1;
-alter table public.businesses add column if not exists booking_max_party   int     not null default 10;
+alter table public.businesses add column if not exists booking_max_party   int     not null default 18;
 alter table public.businesses add column if not exists booking_days_ahead  int     not null default 30;
 alter table public.businesses add column if not exists booking_closed_days int[]   not null default '{}';  -- 0 = Sunday … 6 = Saturday
 alter table public.businesses add column if not exists booking_note        text;

@@ -151,7 +151,7 @@ function BookingSettings({ business, onSaved }: { business: Business; onSaved: (
   const [slotMin, setSlotMin] = useState(business.booking_slot_min || 30);
   const [cap, setCap] = useState(business.booking_cap || 20);
   const [minP, setMinP] = useState(business.booking_min_party || 1);
-  const [maxP, setMaxP] = useState(business.booking_max_party || 10);
+  const [maxP, setMaxP] = useState(business.booking_max_party || 18);
   const [ahead, setAhead] = useState(business.booking_days_ahead || 30);
   const [closed, setClosed] = useState<number[]>(business.booking_closed_days || []);
   const [note, setNote] = useState(business.booking_note || "");
