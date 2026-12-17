@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient, User } from "@supabase/supabase-js";
+import WebSocket from "ws";
 
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -8,7 +9,12 @@ export function adminClient(): SupabaseClient | null {
     .trim().replace(/\/+$/, "").replace(/\/(rest|auth|realtime|storage|functions)\/v1$/i, "");
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    // Server functions never use live updates, but supabase-js sets them up anyway and needs a
+    // WebSocket. Node 22 has one built in; this covers older runtimes too.
+    realtime: { transport: (globalThis as { WebSocket?: unknown }).WebSocket ? undefined : (WebSocket as never) },
+  });
 }
 
 /** The signed-in staff member making this request, from their Supabase token. */
