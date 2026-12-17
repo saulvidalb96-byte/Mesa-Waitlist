@@ -2,7 +2,7 @@
 // POST /api/send-sms  { reservationId, kind: "res_confirm" | "res_reminder" } → reservation text
 // GET  /api/send-sms                                                         → { enabled } (are Twilio keys set?)
 import { adminClient, caller, lastAuthError, json, roleIn, UUID } from "../lib/shared";
-import { fillTemplate, resDateTime, statusLink } from "../../src/lib/template";
+import { feedbackLink, fillTemplate, resDateTime, statusLink } from "../../src/lib/template";
 
 const DAILY_LIMIT_PER_BUSINESS = 500;
 const LIMIT_PER_GUEST = 5;
@@ -22,7 +22,7 @@ function friendlyTwilio(code: number | undefined, message: string | undefined): 
   }
 }
 
-interface Biz { name: string; sms_ready: string; sms_added: string; sms_res_confirm?: string; sms_res_reminder?: string; timezone?: string }
+interface Biz { name: string; sms_ready: string; sms_added: string; sms_review?: string; sms_res_confirm?: string; sms_res_reminder?: string; timezone?: string }
 
 export default async (req: Request) => {
   if (req.method === "GET") return json(200, { enabled: twilioReady() });
@@ -54,6 +54,17 @@ export default async (req: Request) => {
     after = () => kind === "ready"
       ? admin.from("parties").update({ status: "notified", notified_at: new Date().toISOString() }).eq("id", party.id).in("status", ["waiting", "notified"])
       : Promise.resolve();
+  } else if (partyId && UUID.test(partyId) && kind === "review") {
+    // The host screen makes the feedback link first (request_feedback) so the preview shows it.
+    const { data: fb } = await admin.from("feedback").select("public_token, parties(*, businesses(*))").eq("party_id", partyId).maybeSingle();
+    const party = fb?.parties as unknown as ({ id: string; business_id: string; name: string; phone: string | null; status: string; businesses: Biz }) | null;
+    if (!fb || !party) return json(404, { error: "Close this and tap Ask for review again." });
+    if (party.status !== "seated") return json(400, { error: "Only seated guests can be asked for a review." });
+    const biz = party.businesses;
+    if (!biz.sms_review) return json(400, { error: "Review texts aren't set up. Run the database update first." });
+    businessId = party.business_id; phone = party.phone; guestCol = "party_id"; guestId = party.id;
+    body = fillTemplate(biz.sms_review, { name: party.name, business: biz.name, link: feedbackLink(origin, fb.public_token as string) });
+    after = () => admin.from("parties").update({ review_asked_at: new Date().toISOString() }).eq("id", party.id);
   } else if (reservationId && UUID.test(reservationId) && (kind === "res_confirm" || kind === "res_reminder")) {
     const { data: r } = await admin.from("reservations").select("*, businesses(*)").eq("id", reservationId).maybeSingle();
     if (!r) return json(404, { error: "That reservation no longer exists." });

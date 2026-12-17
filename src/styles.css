@@ -238,3 +238,28 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 .brand-preview .hero { padding-top: 40px; padding-bottom: 22px; }
 .brand-preview .hero.photo { min-height: 200px; padding-top: 50px; }
 .brand-preview .hero.photo h1 { font-size: 30px; }
+
+/* ---------- guest feedback ---------- */
+.feedback { text-align: center; }
+.feedback h2 { margin: 4px 0 14px; }
+.feedback .f, .feedback textarea { text-align: left; }
+.stars { display: flex; justify-content: center; gap: 6px; }
+.stars button, .stars span {
+  font-size: 46px; line-height: 1; color: var(--line, #E4DDD3); background: none; border: 0; padding: 4px;
+  cursor: pointer; transition: transform .12s ease, color .12s ease; -webkit-tap-highlight-color: transparent;
+}
+.stars.done span { font-size: 30px; cursor: default; padding: 2px; }
+.stars .on { color: var(--brass, #B8893B); }
+.stars button:active { transform: scale(.88); }
+.stars button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }
+.star-label { min-height: 1.4em; margin: 4px 0 8px; color: var(--muted, #7A6A5E); font-size: 15px; }
+.fb-list { margin-top: 12px; display: grid; gap: 10px; }
+.fb-item { border: 1px solid var(--line, #E4DDD3); border-radius: 12px; padding: 10px 12px; }
+.fb-item .fb-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.fb-item .st { color: var(--brass, #B8893B); letter-spacing: 1px; }
+.fb-item .st .off { color: var(--line, #E4DDD3); }
+.fb-item p { margin: 6px 0 0; white-space: pre-wrap; }
+.fb-avg { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; }
+.fb-avg b { font-family: var(--serif, inherit); font-size: 34px; }
+.feedback .stars button.on, .feedback .stars span.on { color: var(--brass); opacity: 1; filter: none; }
+.feedback .stars button { opacity: 1; }

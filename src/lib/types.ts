@@ -28,6 +28,8 @@ export interface Business {
   booking_note?: string | null;
   cover_url?: string | null;
   logo_url?: string | null;
+  google_review_url?: string | null;
+  sms_review?: string;
 }
 
 export interface Membership {
@@ -56,6 +58,19 @@ export interface Party {
   table_id?: string | null;
   cleared_at?: string | null;
   reservation_id?: string | null;
+  review_asked_at?: string | null;
+}
+
+export interface Feedback {
+  id: string;
+  party_id: string | null;
+  guest_name: string | null;
+  party_size: number | null;
+  rating: number | null;
+  comment: string | null;
+  created_at: string;
+  submitted_at: string | null;
+  google_clicked_at: string | null;
 }
 
 export type Shape = "round" | "square" | "rect" | "booth" | "bar" | "counter";

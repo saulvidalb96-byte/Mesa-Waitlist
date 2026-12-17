@@ -14,6 +14,7 @@ import GuestJoin from "./pages/GuestJoin";
 import Terms, { Privacy } from "./pages/Terms";
 import GuestReserve from "./pages/GuestReserve";
 import GuestReservation from "./pages/GuestReservation";
+import GuestFeedback from "./pages/GuestFeedback";
 
 export const APP_NAME = "Mesa";
 
@@ -41,6 +42,7 @@ export default function App() {
       <Route path="/join/:slug" element={<GuestJoin />} />
       <Route path="/reserve/:slug" element={<GuestReserve />} />
       <Route path="/r/:token" element={<GuestReservation />} />
+      <Route path="/f/:token" element={<GuestFeedback />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/terms/:slug" element={<Terms />} />
       <Route path="/privacy" element={<Privacy />} />

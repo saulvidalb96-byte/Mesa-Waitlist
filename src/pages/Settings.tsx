@@ -4,7 +4,9 @@ import QRCode from "qrcode";
 import { applyBrand, APP_NAME, useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import { addStaff } from "../lib/api";
-import type { Business, Member, Role } from "../lib/types";
+import type { Business, Feedback, Member, Role } from "../lib/types";
+import { fillTemplate } from "../lib/template";
+import { DEFAULT_REVIEW_SMS } from "../components/party";
 import { Chips, useToast } from "../components/ui";
 import { BrandHero } from "../components/BrandHero";
 import { uploadBrandImage } from "../lib/branding";
@@ -133,6 +135,8 @@ export default function Settings() {
       {isManager && <BrandingSettings business={business} onSaved={reload} />}
 
       {isManager && <BookingSettings business={business} onSaved={reload} />}
+
+      {isManager && <ReviewSettings business={business} onSaved={reload} />}
 
       {role === "owner" && <Staff businessId={business.id} me={session.user.id} />}
 
@@ -366,6 +370,81 @@ function Account({ email }: { email: string }) {
       <input id="np" className="in" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} />
       <button className="btn ghost block" style={{ marginTop: 10 }}>Change password</button>
       <button type="button" className="btn danger block" style={{ marginTop: 10 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
+    </form>
+  );
+}
+
+/* ---------- reviews + guest feedback ---------- */
+function ReviewSettings({ business, onSaved }: { business: Business; onSaved: () => Promise<void> }) {
+  const toast = useToast();
+  const ready = business.sms_review !== undefined;
+  const [url, setUrl] = useState(business.google_review_url || "");
+  const [msg, setMsg] = useState(business.sms_review || DEFAULT_REVIEW_SMS);
+  const [busy, setBusy] = useState(false);
+  const [items, setItems] = useState<Feedback[] | null>(null);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    supabase.from("feedback").select("*").eq("business_id", business.id).not("submitted_at", "is", null)
+      .order("submitted_at", { ascending: false }).limit(100)
+      .then(({ data }) => setItems((data as Feedback[]) || []));
+  }, [ready, business.id]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const u = url.trim();
+    if (u && !/^https:\/\/\S+$/i.test(u)) return toast("Paste the full Google link, starting with https://");
+    if (!msg.includes("{link}")) return toast("Keep {link} in the message so guests can open the feedback page.");
+    setBusy(true);
+    const { error } = await supabase.from("businesses").update({ google_review_url: u || null, sms_review: msg.trim() }).eq("id", business.id);
+    setBusy(false);
+    if (error) return toast(friendlyError(error));
+    await onSaved();
+    toast("Review settings saved");
+  }
+
+  if (!ready) return (
+    <div className="card"><h3>Reviews &amp; feedback</h3>
+      <p className="small">Run <b>update-006-reviews.sql</b> in Supabase's SQL Editor, then refresh this page.</p></div>
+  );
+
+  const rated = items || [];
+  const avg = rated.length ? rated.reduce((a, f) => a + (f.rating || 0), 0) / rated.length : 0;
+  const shown = showAll ? rated : rated.slice(0, 5);
+  const preview = fillTemplate(msg, { name: "Maria", business: business.name, link: `${location.origin}/f/…` });
+
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>Reviews &amp; feedback</h3>
+      <p className="small">After a party is seated, tap <b>Ask for review</b> on their card. They get a text with a link to rate their visit. Every guest also sees a button to post on Google.</p>
+      <label className="f" htmlFor="gurl">Google review link</label>
+      <input id="gurl" className="in" inputMode="url" placeholder="https://g.page/r/…/review" value={url} onChange={e => setUrl(e.target.value)} />
+      <p className="small">In your Google Business Profile, tap <b>Ask for reviews</b> (or <b>Get more reviews</b>) and copy the link.</p>
+      <label className="f" htmlFor="rmsg">Review text</label>
+      <textarea id="rmsg" className="in" maxLength={320} rows={3} value={msg} onChange={e => setMsg(e.target.value)} />
+      <p className="small">Preview: {preview}</p>
+      <button className="btn primary block" style={{ marginTop: 12 }} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+
+      <label className="f" style={{ marginTop: 22 }}>Guest feedback</label>
+      {items === null ? <p className="small">Loading…</p> : rated.length === 0 ? (
+        <p className="small">No feedback yet. It shows up here as guests send it.</p>
+      ) : <>
+        <div className="fb-avg"><b>{avg.toFixed(1)}</b><span className="small">average from {rated.length} {rated.length === 1 ? "guest" : "guests"}
+          {" · "}{rated.filter(f => f.google_clicked_at).length} opened Google</span></div>
+        <div className="fb-list">
+          {shown.map(f => (
+            <div className="fb-item" key={f.id}>
+              <div className="fb-top">
+                <span className="st" aria-label={`${f.rating} of 5`}>{"★".repeat(f.rating || 0)}<span className="off">{"★".repeat(5 - (f.rating || 0))}</span></span>
+                <span className="small">{f.guest_name || "Guest"}{f.party_size ? `, ${f.party_size}` : ""} · {new Date(f.submitted_at || f.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+              </div>
+              {f.comment && <p>{f.comment}</p>}
+            </div>
+          ))}
+        </div>
+        {rated.length > 5 && <button type="button" className="linkish" style={{ marginTop: 10 }} onClick={() => setShowAll(v => !v)}>{showAll ? "Show less" : `Show all ${rated.length}`}</button>}
+      </>}
     </form>
   );
 }

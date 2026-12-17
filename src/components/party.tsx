@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import type { Business, Party } from "../lib/types";
 import { isActive } from "../lib/types";
 import { fmtClock, fmtDur, fmtPhone, minutesSince, smsHref, toE164 } from "../lib/format";
-import { fillTemplate, statusLink } from "../lib/template";
+import { feedbackLink, fillTemplate, statusLink } from "../lib/template";
 import { smsEnabled } from "../lib/api";
 import { Chips, MultiChips, Sheet, useToast } from "./ui";
 
@@ -10,9 +10,10 @@ export const TAGS = ["High chair", "Booster", "Wheelchair", "Birthday 🎂", "VI
 const SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /* ---------- one party on the board ---------- */
-export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRestore, onMenu, onClear }: {
+export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRestore, onMenu, onClear, onReview }: {
   p: Party; index: number; canWrite: boolean; tableLabel?: string | null;
   onText: () => void; onSeat: () => void; onRestore: () => void; onMenu: () => void; onClear?: () => void;
+  onReview?: () => void;
 }) {
   const active = isActive(p);
   const now = Date.now();
@@ -59,7 +60,11 @@ export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRe
         <div className="actions" style={{ gridTemplateColumns: "1fr auto" }}>
           {atTable && onClear
             ? <button className="btn ghost" disabled={!canWrite} onClick={onClear}>Clear table {tableLabel}</button>
-            : <button className="btn ghost" disabled={!canWrite} onClick={onRestore}>Back to waitlist</button>}
+            : p.status === "seated" && p.phone && onReview
+              ? <button className={`btn ${p.review_asked_at ? "ghost" : "text"}`} disabled={!canWrite} onClick={onReview}>
+                  {p.review_asked_at ? `Review asked ${fmtClock(p.review_asked_at)} ✓` : "Ask for review"}
+                </button>
+              : <button className="btn ghost" disabled={!canWrite} onClick={onRestore}>Back to waitlist</button>}
           <button className="btn more" onClick={onMenu} aria-label="More options">⋯</button>
         </div>
       )}
@@ -213,5 +218,14 @@ export function TextSheet({ title, toName, phone, body, send, onManual, onClose 
 export function partyText(business: Business, party: Party, kind: "ready" | "added") {
   return fillTemplate(kind === "ready" ? business.sms_ready : business.sms_added, {
     name: party.name, business: business.name, wait: party.quote_min, link: statusLink(location.origin, party.public_token),
+  });
+}
+
+export const DEFAULT_REVIEW_SMS = "Thanks for joining us at {business}, {name}! How was everything? Tell us in 10 seconds: {link}";
+
+/** "How was your visit?" text with the guest's own feedback link. */
+export function reviewText(business: Business, party: Party, token: string) {
+  return fillTemplate(business.sms_review || DEFAULT_REVIEW_SMS, {
+    name: party.name, business: business.name, link: feedbackLink(location.origin, token),
   });
 }

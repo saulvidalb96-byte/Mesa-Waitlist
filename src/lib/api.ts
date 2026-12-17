@@ -35,6 +35,9 @@ export function smsEnabled(): Promise<boolean> {
 export const sendSms = (partyId: string, kind: "ready" | "added") =>
   call<{ ok: true }>("send-sms", { method: "POST", body: JSON.stringify({ partyId, kind }) });
 
+export const sendReviewSms = (partyId: string) =>
+  call<{ ok: true }>("send-sms", { method: "POST", body: JSON.stringify({ partyId, kind: "review" }) });
+
 export const sendResSms = (reservationId: string, kind: "res_confirm" | "res_reminder") =>
   call<{ ok: true }>("send-sms", { method: "POST", body: JSON.stringify({ reservationId, kind }) });
 

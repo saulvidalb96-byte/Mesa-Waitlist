@@ -24,6 +24,7 @@ export function fillTemplate(tpl: string, v: TemplateVars): string {
     .trim();
 }
 
+export const feedbackLink = (origin: string, token: string) => `${origin.replace(/\/$/, "")}/f/${token}`;
 export const statusLink = (origin: string, token: string) => `${origin.replace(/\/$/, "")}/s/${token}`;
 
 /** "Fri, Dec 5" and "6:30 PM" in a given time zone (server) or the device's (browser). */

@@ -5,9 +5,9 @@ import { friendlyError, supabase } from "../lib/supabase";
 import type { DiningTable, Party, Reservation, Status } from "../lib/types";
 import { isActive, isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
 import { fmtDur, fmtPhone, startOfTodayISO } from "../lib/format";
-import { sendSms } from "../lib/api";
+import { sendReviewSms, sendSms } from "../lib/api";
 import { useHostData } from "../lib/useHostData";
-import { PartyCard, PartyForm, PartyInput, partyText, TextSheet } from "../components/party";
+import { PartyCard, PartyForm, PartyInput, partyText, reviewText, TextSheet } from "../components/party";
 import { FloorCanvas, Legend, RoomTabs, TablePicker, tableStates } from "../components/floor";
 import { Chips, Sheet, Spinner, useTick, useToast } from "../components/ui";
 import ReservationsView from "./Reservations";
@@ -28,6 +28,8 @@ export default function Board() {
   const [form, setForm] = useState<{ party: Party | null } | null>(null);
   const [menu, setMenu] = useState<Party | null>(null);
   const [text, setText] = useState<{ party: Party; kind: "ready" | "added" } | null>(null);
+  const [review, setReview] = useState<{ party: Party; token: string } | null>(null);
+  const reviewsOn = business.sms_review !== undefined;
   const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean } | null>(null);
   const [tableSheet, setTableSheet] = useState<DiningTable | null>(null);
   const [walkIn, setWalkIn] = useState<DiningTable | null>(null);
@@ -81,6 +83,11 @@ export default function Board() {
     const t = tables.find(x => x.id === p.table_id);
     await update(p, { cleared_at: new Date().toISOString() } as Partial<Party>, `Table ${t?.label || ""} cleared`);
     if (t) { await supabase.from("dining_tables").update({ needs_bussing: true }).eq("id", t.id); d.upsertTable({ ...t, needs_bussing: true }); }
+  }
+  async function askReview(p: Party) {
+    const { data, error } = await supabase.rpc("request_feedback", { p_party: p.id });
+    if (error || !data) return toast(error ? friendlyError(error) : "Couldn't make the review link. Try again.");
+    setReview({ party: p, token: data as string });
   }
   async function seatReservation(r: Reservation, tableId: string | null) {
     const { data, error } = await supabase.from("parties").insert({
@@ -183,6 +190,7 @@ export default function Board() {
                   onText={() => setText({ party: p, kind: "ready" })}
                   onSeat={() => startSeat(p)}
                   onClear={() => clearTable(p)}
+                  onReview={reviewsOn ? () => askReview(p) : undefined}
                   onRestore={() => update(p, { status: "waiting" as Status }, `${p.name} is back on the list`).then(ok => ok && setTab("active"))}
                   onMenu={() => setMenu(p)} />
               ))}
@@ -230,6 +238,13 @@ export default function Board() {
           body={partyText(business, text.party, text.kind)} onClose={() => setText(null)}
           send={() => sendSms(text.party.id, text.kind)}
           onManual={() => text.kind === "ready" && update(text.party, { status: "notified", notified_at: new Date().toISOString() })} />
+      )}
+
+      {review && review.party.phone && (
+        <TextSheet title="Ask for a review" toName={review.party.name} phone={review.party.phone}
+          body={reviewText(business, review.party, review.token)} onClose={() => setReview(null)}
+          send={async () => { await sendReviewSms(review.party.id); d.upsertParty({ ...review.party, review_asked_at: new Date().toISOString() }); }}
+          onManual={() => update(review.party, { review_asked_at: new Date().toISOString() } as Partial<Party>)} />
       )}
 
       {pick && (
@@ -297,6 +312,7 @@ export default function Board() {
           <div className="stack">
             {menu.phone && <>
               {isActive(menu) && <button className="btn ghost" onClick={() => { setText({ party: menu, kind: "added" }); setMenu(null); }}>Text "you're on the list"</button>}
+              {reviewsOn && menu.status === "seated" && <button className="btn ghost" onClick={() => { askReview(menu); setMenu(null); }}>{menu.review_asked_at ? "Ask for a review again" : "Ask for a review"}</button>}
               <a className="btn ghost" href={`tel:${menu.phone}`}>Call {fmtPhone(menu.phone)}</a>
             </>}
             <button className="btn ghost" onClick={() => { setForm({ party: menu }); setMenu(null); }}>Edit party</button>
