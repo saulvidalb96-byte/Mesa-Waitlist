@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
@@ -28,6 +28,11 @@ export default function Board() {
   const [form, setForm] = useState<{ party: Party | null } | null>(null);
   const [menu, setMenu] = useState<Party | null>(null);
   const [text, setText] = useState<{ party: Party; kind: "ready" | "added" } | null>(null);
+  // Pagers: on once update-007 adds the column (probe once; older databases just hide the option).
+  const [pagersOn, setPagersOn] = useState(false);
+  useEffect(() => {
+    supabase.from("parties").select("pager").limit(1).then(({ error }) => setPagersOn(!error));
+  }, []);
   const [review, setReview] = useState<{ party: Party; token: string } | null>(null);
   const reviewsOn = business.sms_review !== undefined;
   const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean } | null>(null);
@@ -94,9 +99,14 @@ export default function Board() {
     }
     askReview(p);
   }
+  async function buzz(p: Party) {
+    if (p.pager == null) return;
+    await update(p, { status: "notified", notified_at: new Date().toISOString() },
+      `Press ${p.pager} on the pager base to buzz ${p.name.split(" ")[0]}`);
+  }
   async function seatParty(p: Party, tableId: string | null) {
     const ok = await update(p, { status: "seated", ...(tables.length ? { table_id: tableId } : {}) },
-      `${p.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}`);
+      `${p.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}${p.pager ? `. Collect pager ${p.pager}` : ""}`);
     if (ok) readyTable(tableId);
   }
   async function moveParty(p: Party, tableId: string | null) {
@@ -210,7 +220,7 @@ export default function Board() {
             <div className="list">
               {rows.map((p, i) => (
                 <PartyCard key={p.id} p={p} index={i} canWrite tableLabel={tableLabel(p.table_id)}
-                  onText={() => setText({ party: p, kind: "ready" })}
+                  onText={() => (p.pager != null ? buzz(p) : setText({ party: p, kind: "ready" }))}
                   onSeat={() => startSeat(p)}
                   onClear={() => clearTable(p)}
                   onReview={reviewsOn ? () => askReview(p) : undefined}
@@ -253,6 +263,7 @@ export default function Board() {
       {/* ---------- sheets ---------- */}
       {form && (
         <PartyForm business={business} party={form.party} onClose={() => setForm(null)}
+          pagersOn={pagersOn} pagersOut={new Map(active.filter(p => p.pager != null).map(p => [p.pager as number, { id: p.id, name: p.name }]))}
           onSave={v => (form.party ? update(form.party, v, "Saved") : add(v))} />
       )}
 
@@ -342,8 +353,8 @@ export default function Board() {
             {menu.status === "seated" && seatable.length > 0 && !menu.cleared_at &&
               <button className="btn ghost" onClick={() => { setPick({ party: menu, moving: true }); setMenu(null); }}>{menu.table_id ? "Move to another table" : "Assign a table"}</button>}
             {isActive(menu) && <>
-              <button className="btn ghost" onClick={() => { update(menu, { status: "cancelled" }, "Removed from waitlist"); setMenu(null); }}>Left or cancelled</button>
-              <button className="btn danger" onClick={() => { update(menu, { status: "noshow" }, "Marked no-show"); setMenu(null); }}>No-show</button>
+              <button className="btn ghost" onClick={() => { update(menu, { status: "cancelled" }, menu.pager ? `Removed. Collect pager ${menu.pager}` : "Removed from waitlist"); setMenu(null); }}>Left or cancelled</button>
+              <button className="btn danger" onClick={() => { update(menu, { status: "noshow" }, menu.pager ? `Marked no-show. Collect pager ${menu.pager}` : "Marked no-show"); setMenu(null); }}>No-show</button>
             </>}
             {menu.status === "seated" && <button className="btn ghost" onClick={() => { update(menu, { status: "waiting" as Status }, `${menu.name} is back on the list`); setMenu(null); }}>Back to waitlist</button>}
             {isManager && <button className="btn danger" onClick={() => { remove(menu); setMenu(null); }}>Delete permanently</button>}

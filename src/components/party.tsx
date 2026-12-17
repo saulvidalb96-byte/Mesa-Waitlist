@@ -28,7 +28,7 @@ export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRe
         {active && <div className="pos" aria-label={`Position ${index + 1}`}>{index + 1}</div>}
         <div className="who">
           <div className="name">{p.name}</div>
-          <div className="meta">{p.phone ? fmtPhone(p.phone) : "No phone"} · added {fmtClock(p.added_at)}</div>
+          <div className="meta">{p.pager ? `Pager ${p.pager}` : p.phone ? fmtPhone(p.phone) : "No phone"} · added {fmtClock(p.added_at)}</div>
         </div>
         <div className="size" aria-label={`Party of ${p.size}`}>{p.size}</div>
         <div className="timebox">
@@ -38,7 +38,8 @@ export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRe
       </div>
       <div className="tags">
         {late && <span className="tag red">Past quote</span>}
-        {p.status === "notified" && <span className="tag gold">Texted {fmtDur(minutesSince(p.notified_at, now))} ago</span>}
+        {p.pager != null && isActive(p) && <span className="tag pager">Pager {p.pager}</span>}
+        {p.status === "notified" && <span className="tag gold">{p.pager ? "Buzzed" : "Texted"} {fmtDur(minutesSince(p.notified_at, now))} ago</span>}
         {p.status === "seated" && <span className="tag green">Seated {fmtClock(p.seated_at)}{tableLabel ? ` at table ${tableLabel}` : ""}</span>}
         {p.status === "noshow" && <span className="tag red">No-show</span>}
         {p.status === "cancelled" && <span className="tag">Left or cancelled</span>}
@@ -50,8 +51,9 @@ export function PartyCard({ p, index, canWrite, tableLabel, onText, onSeat, onRe
       {p.notes && <div className="notes">{p.notes}</div>}
       {active ? (
         <div className="actions">
-          <button className="btn text" disabled={!p.phone || !canWrite} onClick={onText}>
-            {!p.phone ? "No phone" : p.status === "notified" ? "Text again" : "Table ready"}
+          <button className="btn text" disabled={(!p.phone && !p.pager) || !canWrite} onClick={onText}>
+            {p.pager ? (p.status === "notified" ? `Buzz ${p.pager} again` : `Buzz pager ${p.pager}`)
+              : !p.phone ? "No phone" : p.status === "notified" ? "Text again" : "Table ready"}
           </button>
           <button className="btn seat" disabled={!canWrite} onClick={onSeat}>Seat</button>
           <button className="btn more" onClick={onMenu} aria-label="More options">⋯</button>
@@ -81,8 +83,8 @@ export function ConsentBox({ business, checked, onChange, reservation }: {
       <span className="small" style={{ color: "var(--ink)" }}>
         <b style={{ fontWeight: 500 }}>Guest agreed to texts</b><br />
         {reservation
-          ? <>Ask: "Would you like a text from {business.name} to confirm and remind you of your reservation? We'll send up to 3 texts about it. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>
-          : <>Ask: "Would you like a text from {business.name} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>}
+          ? <>Ask: "Would you like texts from {business.name} to confirm and remind you of your reservation, plus a quick note after your visit asking how it went? Up to 4 texts per visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>
+          : <>Ask: "Would you like a text from {business.name} when your table is ready, plus a quick note after your visit asking how it went? Up to 4 texts per visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help."</>}
       </span>
       <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
     </label>
@@ -92,12 +94,14 @@ export function ConsentBox({ business, checked, onChange, reservation }: {
 /* ---------- add / edit form ---------- */
 export interface PartyInput {
   name: string; phone: string | null; size: number; quote_min: number | null;
-  seat: string; tags: string[]; notes: string | null;
+  seat: string; tags: string[]; notes: string | null; pager?: number | null;
 }
 
-export function PartyForm({ business, party, onSave, onClose }: {
+export function PartyForm({ business, party, onSave, onClose, pagersOn, pagersOut }: {
   business: Business; party: Party | null;
   onSave: (v: PartyInput) => Promise<boolean>; onClose: () => void;
+  pagersOn?: boolean;                       // database has the pager column
+  pagersOut?: Map<number, { id: string; name: string }>; // pager number → party holding it now
 }) {
   const [name, setName] = useState(party?.name || "");
   const [phone, setPhone] = useState(party?.phone ? fmtPhone(party.phone) : "");
@@ -108,18 +112,29 @@ export function PartyForm({ business, party, onSave, onClose }: {
   const [tags, setTags] = useState<string[]>(party?.tags || []);
   const [notes, setNotes] = useState(party?.notes || "");
   const [consent, setConsent] = useState(Boolean(party?.phone));
+  const [reach, setReach] = useState<"Text" | "Pager">(party?.pager ? "Pager" : "Text");
+  const [pager, setPager] = useState(party?.pager ? String(party.pager) : "");
+  const out = [...(pagersOut || new Map()).entries()].filter(([, who]) => who.id !== party?.id).map(([n]) => n).sort((a, b) => a - b);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) return setErr("Add a name for the party.");
-    const e164 = toE164(phone);
+    const usePager = pagersOn && reach === "Pager";
+    let pagerNum: number | null = null;
+    if (usePager) {
+      pagerNum = parseInt(pager, 10);
+      if (!pagerNum || pagerNum < 1 || pagerNum > 999) return setErr("Enter the number on the pager you're handing them.");
+      if (out.includes(pagerNum)) return setErr(`Pager ${pagerNum} is already out with ${pagersOut?.get(pagerNum)?.name || "another party"}. Pick a different one.`);
+    }
+    const e164 = usePager ? null : toE164(phone);
     if (e164 === "invalid") return setErr("That phone number looks short — use 10 digits, or leave it blank.");
     if (e164 && !consent) return setErr("Ask the guest if we can text them and check the box, or leave the phone blank.");
     const finalSize = size === 10 && bigSize ? Math.min(99, Math.max(10, parseInt(bigSize) || 10)) : size;
     setBusy(true);
-    const ok = await onSave({ name: name.trim(), phone: e164, size: finalSize, quote_min: quote, seat, tags, notes: notes.trim() || null });
+    const ok = await onSave({ name: name.trim(), phone: e164, size: finalSize, quote_min: quote, seat, tags, notes: notes.trim() || null,
+      ...(pagersOn ? { pager: pagerNum } : {}) });
     setBusy(false);
     if (ok) onClose(); else setErr("Couldn't save — check your connection and try again.");
   }
@@ -129,10 +144,21 @@ export function PartyForm({ business, party, onSave, onClose }: {
       <form onSubmit={submit} autoComplete="off">
         <label className="f" htmlFor="pn">Name</label>
         <input id="pn" className="in" autoFocus={!party} placeholder="Guest name" maxLength={60} value={name} onChange={e => setName(e.target.value)} />
-        <label className="f" htmlFor="pp">Mobile (for text alerts)</label>
-        <input id="pp" className="in" type="tel" inputMode="tel" placeholder="(360) 555-0123" maxLength={20}
-          value={phone} onChange={e => setPhone(e.target.value)} onBlur={() => toE164(phone)?.startsWith("+1") && setPhone(fmtPhone(phone))} />
-        {phone.trim() !== "" && <ConsentBox business={business} checked={consent} onChange={setConsent} />}
+        {pagersOn && <>
+          <label className="f">How should we let them know?</label>
+          <Chips options={["Text", "Pager"] as ("Text" | "Pager")[]} value={reach} onChange={v => { setReach(v); setErr(""); }} label={v => (v === "Text" ? "Text message" : "Pager")} />
+        </>}
+        {pagersOn && reach === "Pager" ? <>
+          <label className="f" htmlFor="pg">Pager number</label>
+          <input id="pg" className="in" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={3} placeholder="Number on the pager"
+            autoFocus={!party} value={pager} onChange={e => setPager(e.target.value.replace(/\D/g, "").slice(0, 3))} />
+          <p className="small">{out.length ? `Out right now: ${out.join(", ")}` : "No pagers are out right now."}</p>
+        </> : <>
+          <label className="f" htmlFor="pp">Mobile (for text alerts)</label>
+          <input id="pp" className="in" type="tel" inputMode="tel" placeholder="(360) 555-0123" maxLength={20}
+            value={phone} onChange={e => setPhone(e.target.value)} onBlur={() => toE164(phone)?.startsWith("+1") && setPhone(fmtPhone(phone))} />
+          {phone.trim() !== "" && <ConsentBox business={business} checked={consent} onChange={setConsent} />}
+        </>}
         <label className="f">Party size</label>
         <Chips options={SIZES} value={size} onChange={setSize} label={v => (v === 10 ? "10+" : String(v))} />
         {size === 10 && (

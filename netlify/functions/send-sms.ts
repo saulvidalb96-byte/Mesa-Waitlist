@@ -5,7 +5,7 @@ import { adminClient, caller, lastAuthError, json, roleIn, UUID } from "../lib/s
 import { feedbackLink, fillTemplate, resDateTime, statusLink } from "../../src/lib/template";
 
 const DAILY_LIMIT_PER_BUSINESS = 500;
-const LIMIT_PER_GUEST = 5;
+const LIMIT_PER_GUEST = 4; // matches "up to 4 texts per visit" in the consent script
 
 function twilioReady() {
   const e = process.env;
@@ -90,7 +90,7 @@ export default async (req: Request) => {
     admin.from("messages").select("id", { count: "exact", head: true }).eq(guestCol, guestId).eq("status", "sent"),
   ]);
   if ((dayCount ?? 0) >= DAILY_LIMIT_PER_BUSINESS) return json(429, { error: "Daily text limit reached." });
-  if ((guestCount ?? 0) >= LIMIT_PER_GUEST) return json(429, { error: "This guest has already been texted 5 times." });
+  if ((guestCount ?? 0) >= LIMIT_PER_GUEST) return json(429, { error: "This guest has already gotten 4 texts this visit, the most they agreed to." });
 
   const { data: priv } = await admin.from("business_private").select("sms_from").eq("business_id", businessId).maybeSingle();
   const e = process.env;

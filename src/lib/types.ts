@@ -60,6 +60,7 @@ export interface Party {
   cleared_at?: string | null;
   reservation_id?: string | null;
   review_asked_at?: string | null;
+  pager?: number | null;
 }
 
 export interface Feedback {

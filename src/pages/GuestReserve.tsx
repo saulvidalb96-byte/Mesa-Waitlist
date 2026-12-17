@@ -142,7 +142,7 @@ export default function GuestReserve() {
               <textarea id="gx" className="in" maxLength={300} placeholder="Birthday, high chair, allergies…" value={notes} onChange={e => setNotes(e.target.value)} />
               <label className="row small" style={{ marginTop: 14, alignItems: "flex-start" }}>
                 <input type="checkbox" checked={texts} onChange={e => setTexts(e.target.checked)} style={{ width: 20, height: 20, marginTop: 1, flex: "none", accentColor: "var(--brand)" }} />
-                <span>Text me a confirmation and reminder for this reservation from {info.name}. Up to 3 messages. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. <Link className="linkish" to={`/terms/${slug}`} target="_blank">Terms</Link> · <Link className="linkish" to={`/privacy/${slug}`} target="_blank">Privacy</Link></span>
+                <span>Text me a confirmation and reminder for this reservation from {info.name}, and a quick note after my visit asking how it went. Up to 4 messages per visit. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. <Link className="linkish" to={`/terms/${slug}`} target="_blank">Terms</Link> · <Link className="linkish" to={`/privacy/${slug}`} target="_blank">Privacy</Link></span>
               </label>
               <div className="err">{err}</div>
               <button className="btn primary block" disabled={busy}>

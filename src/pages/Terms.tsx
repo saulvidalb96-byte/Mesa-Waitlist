@@ -45,14 +45,14 @@ export function Privacy() {
       <div className="card">
         <p>
           This Privacy Policy explains how {brand ? <b>{brand}</b> : "the restaurant"} ("we", "us") collects and uses information
-          through our restaurant waitlist and waitlist text messages, operated with the {APP_NAME} waitlist service.
+          through our waitlist, reservations and text messages, operated with the {APP_NAME} waitlist service.
         </p>
         <h3>Information we collect</h3>
         <p>When you join our waitlist, we collect your name, mobile phone number and party size, plus any optional notes you give us,
           such as seating preference or a high chair. We also record when you joined and when you were seated.</p>
         <h3>How we use your information</h3>
         <p>We use your information only to manage the waitlist: to hold your place in line, estimate your wait, and send you text
-          messages about your table. We do not use your phone number for marketing or advertising.</p>
+          messages about your table or reservation, and one follow-up asking how your visit went. We do not use your phone number for marketing or advertising.</p>
         <h3>Sharing</h3>
         <p><b>We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</b></p>
         <p>Text messaging originator opt-in data and consent are not shared with any third parties. We share information only with the
@@ -77,7 +77,7 @@ export default function Terms() {
   return (
     <Shell title="Terms & Conditions" brand={brand}>
       <div className="card">
-        <p>These Terms &amp; Conditions apply to the waitlist and waitlist text messages of {brand ? <b>{brand}</b> : "the restaurant"},
+        <p>These Terms &amp; Conditions apply to the waitlist, reservations and text messages of {brand ? <b>{brand}</b> : "the restaurant"},
           operated with the {APP_NAME} waitlist service. By joining our waitlist you agree to these terms.</p>
         <h3>Waitlist</h3>
         <p>Wait times are estimates and may change. We do our best to seat parties in order, but party size, table availability and
@@ -88,10 +88,10 @@ export default function Terms() {
         <h3>SMS Terms</h3>
         <ul style={{ paddingLeft: 20, margin: "6px 0" }}>
           <li><b>Program name:</b> {program}.</li>
-          <li><b>Description:</b> {who} sends text messages to guests who join our waitlist, to confirm they're on the list and to tell them when their table is ready, and to guests who ask for texts about a reservation, to confirm and remind them of it.</li>
+          <li><b>Description:</b> {who} sends text messages to guests who join our waitlist, to confirm they're on the list and to tell them when their table is ready, and to guests who ask for texts about a reservation, to confirm and remind them of it. After the visit, we may send one message with a link to tell us how it went. We never send promotions or advertising.</li>
           <li><b>Reservations:</b> when you book online, you can check a box to get a confirmation and reminder text. Leave it unchecked and we won't text you about the reservation.</li>
-          <li><b>How you opt in:</b> by agreeing when our host asks, "Would you like a text from {who} when your table is ready? We'll send up to 3 texts about your table for this visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help," and giving your mobile number.</li>
-          <li><b>Message frequency:</b> varies; up to 3 messages per waitlist visit.</li>
+          <li><b>How you opt in:</b> by agreeing when our host asks, "Would you like a text from {who} when your table is ready, plus a quick note after your visit asking how it went? Up to 4 texts per visit. Msg &amp; data rates may apply. Reply STOP anytime to opt out, or HELP for help," and giving your mobile number.</li>
+          <li><b>Message frequency:</b> varies; up to 4 messages per visit.</li>
           <li><b>Message and data rates may apply.</b></li>
           <li><b>Opt out:</b> reply <b>STOP</b> at any time. You'll receive one final message confirming you've been unsubscribed.</li>
           <li><b>Help:</b> reply <b>HELP</b> for help, or ask the host at {who}.</li>

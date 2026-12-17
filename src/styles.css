@@ -263,3 +263,4 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 .fb-avg b { font-family: var(--serif, inherit); font-size: 34px; }
 .feedback .stars button.on, .feedback .stars span.on { color: var(--brass); opacity: 1; filter: none; }
 .feedback .stars button { opacity: 1; }
+.tag.pager { background: var(--deep); color: #F6EFE6; border-color: transparent; font-variant-numeric: lining-nums tabular-nums; }
