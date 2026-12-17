@@ -20,6 +20,7 @@ export default function GuestFeedback() {
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [count, setCount] = useState<number | null>(null);   // seconds until we open Google
 
   useEffect(() => {
     if (!/^[0-9a-f-]{36}$/i.test(token)) { setInfo(null); return; }
@@ -39,7 +40,15 @@ export default function GuestFeedback() {
     setBusy(false);
     if (error) return setErr("Couldn't send that. Check your connection and try again.");
     setDone(true);
+    if (info?.google_url) setCount(4);   // every guest, whatever they rated
   }
+
+  useEffect(() => {
+    if (count === null || !info?.google_url) return;
+    if (count <= 0) { google(); window.location.href = info.google_url; return; }
+    const t = window.setTimeout(() => setCount(c => (c === null ? null : c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [count, info]);
 
   function google() {
     supabase.rpc("feedback_google_click", { p_token: token }).then(() => undefined);
@@ -90,8 +99,13 @@ export default function GuestFeedback() {
             </div>
             <p>Your feedback goes straight to our team.</p>
             {info.google_url && <>
-              <p className="small" style={{ margin: "18px 0 12px" }}>Would you also share your experience on Google? It helps other guests find us.</p>
+              <p className="small" style={{ margin: "18px 0 12px" }}>
+                {count !== null && count > 0
+                  ? `Taking you to Google to share your experience in ${count}…`
+                  : "Would you also share your experience on Google? It helps other guests find us."}
+              </p>
               {googleBtn(true)}
+              {count !== null && count > 0 && <button className="linkish" style={{ marginTop: 12 }} onClick={() => setCount(null)}>Stay on this page</button>}
             </>}
           </div>
         )}

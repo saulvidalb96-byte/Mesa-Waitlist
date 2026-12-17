@@ -421,6 +421,7 @@ function ReviewSettings({ business, onSaved }: { business: Business; onSaved: ()
       <p className="small">After a party is seated, tap <b>Ask for review</b> on their card. They get a text with a link to rate their visit. Every guest also sees a button to post on Google.</p>
       <label className="f" htmlFor="gurl">Google review link</label>
       <input id="gurl" className="in" inputMode="url" placeholder="https://g.page/r/…/review" value={url} onChange={e => setUrl(e.target.value)} />
+      {!business.google_review_url && <p className="err" style={{ marginTop: 6 }}>No Google link saved yet, so guests won't be sent to Google. Paste it here and tap Save.</p>}
       <p className="small">In your Google Business Profile, tap <b>Ask for reviews</b> (or <b>Get more reviews</b>) and copy the link.</p>
       {business.review_trigger !== undefined && <>
         <label className="f">When a table is marked bussed</label>
