@@ -1,6 +1,6 @@
 import { PointerEvent as RPointerEvent, WheelEvent as RWheelEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { DiningTable, Party, Reservation } from "../lib/types";
-import { isSeatable, resIsOpen, roomOf, roomList } from "../lib/types";
+import { isSeatable, partyTables, resIsOpen, roomOf, roomList } from "../lib/types";
 import { fmtDur, minutesSince } from "../lib/format";
 import { Sheet } from "./ui";
 
@@ -12,7 +12,7 @@ const MIN_W = 320;           // most zoomed in
 const MARGIN = 40;           // space kept around tables when fitting
 
 export type TableState = "open" | "seated" | "reserved" | "bussing";
-export interface TableInfo { state: TableState; line1?: string; line2?: string; late?: boolean }
+export interface TableInfo { state: TableState; line1?: string; line2?: string; late?: boolean; group?: string[] }
 
 /* ---------- live status of every table ---------- */
 export function tableStates(tables: DiningTable[], parties: Party[], reservations: Reservation[], now = Date.now()) {
@@ -20,11 +20,13 @@ export function tableStates(tables: DiningTable[], parties: Party[], reservation
   const dayAgo = now - 12 * 3600_000;
   for (const t of tables) {
     if (!isSeatable(t)) continue;
-    const party = parties.find(p => p.table_id === t.id && p.status === "seated" && !p.cleared_at
+    const party = parties.find(p => partyTables(p).includes(t.id) && p.status === "seated" && !p.cleared_at
       && p.seated_at && new Date(p.seated_at).getTime() > dayAgo);
     if (party) {
       const m = minutesSince(party.seated_at, now);
-      out[t.id] = { state: "seated", party, line1: firstName(party.name), line2: `${party.size} · ${fmtDur(m)}`, late: m > 120 };
+      const group = partyTables(party);
+      out[t.id] = { state: "seated", party, line1: firstName(party.name), line2: `${party.size} · ${fmtDur(m)}`, late: m > 120,
+        ...(group.length > 1 ? { group } : {}) };
       continue;
     }
     if (t.needs_bussing) { out[t.id] = { state: "bussing", line1: "Bussing", line2: "" }; continue; }
@@ -253,6 +255,19 @@ export function FloorCanvas({ tables, info, selectedId, onSelect, editable, onMo
             {grid.h.map(y => <line key={"h" + y} x1={0} y1={y} x2={ROOM.w} y2={y} />)}
           </g>
         )}
+        {(() => {
+          // Dashed links between tables pushed together for one party.
+          const seen = new Set<string>(), links: JSX.Element[] = [];
+          for (const t of tables) {
+            const g = info?.[t.id]?.group;
+            if (!g || seen.has(g.join())) continue;
+            seen.add(g.join());
+            const pts = g.map(id => tables.find(x => x.id === id)).filter(Boolean) as DiningTable[];
+            for (let k = 1; k < pts.length; k++)
+              links.push(<line key={g.join() + k} className="join-link" x1={pts[k - 1].x} y1={pts[k - 1].y} x2={pts[k].x} y2={pts[k].y} />);
+          }
+          return links;
+        })()}
         {ordered.map(t => {
           const i = info?.[t.id];
           const counter = !isSeatable(t);
@@ -267,6 +282,7 @@ export function FloorCanvas({ tables, info, selectedId, onSelect, editable, onMo
                 transform={counter && t.rotation % 180 !== 0 ? `rotate(${t.rotation})` : undefined}>{t.label}</text>
               {showLines && i?.line1 && <text className="sub" textAnchor="middle" y={fs * 0.55} fontSize={12}>{i.line1}</text>}
               {showLines && i?.line2 && <text className="sub" textAnchor="middle" y={fs * 0.55 + 14} fontSize={11}>{i.line2}</text>}
+              {i?.group && <title>{`Combined: tables ${i.group.map(id => tables.find(x => x.id === id)?.label).join(" + ")}`}</title>}
             </g>
           );
         })}
@@ -305,28 +321,50 @@ export function Legend() {
 }
 
 /* ---------- choose a table when seating ---------- */
-export function TablePicker({ title, size, tables, info, suggested, rooms, onPick, onClose }: {
+export function TablePicker({ title, size, tables, info, suggested, rooms, onPick, onClose, canCombine, preset }: {
   title: string; size: number; tables: DiningTable[]; info: Record<string, TableInfo>;
   suggested?: string | null; rooms?: string[];
-  onPick: (tableId: string | null) => void; onClose: () => void;
+  onPick: (tableIds: string[]) => void;      // [] = no table; first is the main table
+  onClose: () => void;
+  canCombine?: boolean;                       // database supports joined tables
+  preset?: string[];                          // start in combine mode with these picked
 }) {
   const seatable = tables.filter(isSeatable);
+  const [combine, setCombine] = useState(Boolean(preset?.length));
+  const [picked, setPicked] = useState<string[]>(preset || []);
   const groups = roomList(rooms, seatable).map(r => ({
     room: r,
     list: seatable.filter(t => roomOf(t) === r).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
   })).filter(g => g.list.length);
+  const seats = picked.reduce((n, id) => n + (tables.find(t => t.id === id)?.seats || 0), 0);
+  const labels = picked.map(id => tables.find(t => t.id === id)?.label).join(" + ");
+  const biggest = Math.max(0, ...seatable.map(t => t.seats));
+  const tap = (id: string) => {
+    if (!combine) return onPick([id]);
+    setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+  };
   return (
     <Sheet title={title} onClose={onClose}>
-      <p className="small" style={{ marginTop: -6 }}>Tables that fit a party of {size} are outlined in green.</p>
+      {canCombine && (
+        <div className="combine-bar">
+          <button type="button" className={`chip ${combine ? "on" : ""}`} onClick={() => { setCombine(c => !c); setPicked([]); }}>
+            {combine ? "Combining tables" : "Combine tables"}
+          </button>
+          <span className="small">{combine ? "Tap each table you're pushing together." : size > biggest ? `No single table fits ${size}. Combine tables instead.` : ""}</span>
+        </div>
+      )}
+      {!combine && <p className="small" style={{ marginTop: -6 }}>Tables that fit a party of {size} are outlined in green.</p>}
       {groups.map(g => (
         <div key={g.room}>
           {groups.length > 1 && <label className="f">{g.room}</label>}
           <div className="table-pick">
             {g.list.map(t => {
               const st = info[t.id]?.state || "open";
-              const fit = st !== "seated" && t.seats >= size && t.seats <= size + 2;
+              const fit = !combine && st !== "seated" && t.seats >= size && t.seats <= size + 2;
+              const on = picked.includes(t.id);
               return (
-                <button key={t.id} type="button" className={fit || suggested === t.id ? "fit" : ""} disabled={st === "seated"} onClick={() => onPick(t.id)}>
+                <button key={t.id} type="button" className={[fit || (!combine && suggested === t.id) ? "fit" : "", on ? "picked" : ""].join(" ")}
+                  aria-pressed={combine ? on : undefined} disabled={st === "seated"} onClick={() => tap(t.id)}>
                   <b>{t.label}</b>
                   <span>{t.seats} {t.seats === 1 ? "seat" : "seats"}{st === "bussing" ? " · bus" : st === "reserved" ? " · reserved" : st === "seated" ? " · taken" : ""}</span>
                 </button>
@@ -335,7 +373,16 @@ export function TablePicker({ title, size, tables, info, suggested, rooms, onPic
           </div>
         </div>
       ))}
-      <button className="btn ghost block" style={{ marginTop: 14 }} onClick={() => onPick(null)}>Seat without a table</button>
+      {combine ? (
+        <div className="combine-foot">
+          <p className="small">{picked.length ? <>Tables {labels}: <b className={seats < size ? "short" : ""}>{seats} seats</b> for {size} guests</> : "No tables picked yet."}</p>
+          <button className="btn primary block" disabled={picked.length < 2} onClick={() => onPick(picked)}>
+            {picked.length < 2 ? "Pick at least 2 tables" : `Seat at tables ${labels}`}
+          </button>
+        </div>
+      ) : (
+        <button className="btn ghost block" style={{ marginTop: 14 }} onClick={() => onPick([])}>Seat without a table</button>
+      )}
     </Sheet>
   );
 }

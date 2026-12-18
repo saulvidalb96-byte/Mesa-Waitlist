@@ -61,6 +61,7 @@ export interface Party {
   reservation_id?: string | null;
   review_asked_at?: string | null;
   pager?: number | null;
+  joined_table_ids?: string[];
 }
 
 export interface Feedback {
@@ -127,6 +128,9 @@ export const isActive = (p: Party) => ACTIVE.includes(p.status);
 export const resIsOpen = (r: Reservation) => r.status === "booked" || r.status === "arrived";
 
 /** A bar counter is drawn on the plan but can't be seated. */
+/** Every table a party is using: its main table plus any pushed together with it. */
+export const partyTables = (p: Pick<Party, "table_id" | "joined_table_ids">) =>
+  p.table_id ? [p.table_id, ...(p.joined_table_ids || []).filter(id => id !== p.table_id)] : [];
 export const isSeatable = (t: DiningTable) => t.shape !== "counter";
 export const roomOf = (t: DiningTable) => t.room || "Dining room";
 /** Rooms in tab order: the business's saved list, then any a table uses that isn't listed. */

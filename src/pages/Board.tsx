@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import type { DiningTable, Party, Reservation, Status } from "../lib/types";
-import { isActive, isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
+import { isActive, isSeatable, resIsOpen, roomList, roomOf, partyTables } from "../lib/types";
 import { fmtDur, fmtPhone, startOfTodayISO } from "../lib/format";
 import { sendReviewSms, sendSms, smsEnabled } from "../lib/api";
 import { useHostData } from "../lib/useHostData";
@@ -30,12 +30,15 @@ export default function Board() {
   const [text, setText] = useState<{ party: Party; kind: "ready" | "added" } | null>(null);
   // Pagers: on once update-007 adds the column (probe once; older databases just hide the option).
   const [pagersOn, setPagersOn] = useState(false);
+  const [combineOn, setCombineOn] = useState(false);   // update-008 adds joined tables
   useEffect(() => {
     supabase.from("parties").select("pager").limit(1).then(({ error }) => setPagersOn(!error));
+    supabase.from("parties").select("joined_table_ids").limit(1).then(({ error }) => setCombineOn(!error));
   }, []);
+  const tableFields = (ids: string[]) => ({ table_id: ids[0] ?? null, ...(combineOn ? { joined_table_ids: ids.slice(1) } : {}) });
   const [review, setReview] = useState<{ party: Party; token: string } | null>(null);
   const reviewsOn = business.sms_review !== undefined;
-  const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean } | null>(null);
+  const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean; preset?: string[] } | null>(null);
   const [tableSheet, setTableSheet] = useState<DiningTable | null>(null);
   const [walkIn, setWalkIn] = useState<DiningTable | null>(null);
   const isManager = role === "owner" || role === "manager";
@@ -47,6 +50,9 @@ export default function Board() {
 
   const info = useMemo(() => tableStates(tables, parties || [], todayRes), [tables, parties, todayRes]);
   const tableLabel = (id?: string | null) => tables.find(t => t.id === id)?.label || null;
+  /** "4" or "4+5+6" for combined tables. */
+  const tablesLabel = (ids: string[]) => ids.map(tableLabel).filter(Boolean).join("+") || null;
+  const atTables = (ids: string[]) => (ids.length ? ` at table${ids.length > 1 ? "s" : ""} ${tablesLabel(ids)}` : "");
 
   /* ---------- actions ---------- */
   async function update(p: Party, patch: Partial<Party>, msg?: string) {
@@ -69,12 +75,13 @@ export default function Board() {
     d.setParties(ps => ps?.filter(x => x.id !== p.id) || ps);
     toast("Deleted");
   }
-  async function readyTable(id: string | null) {
+  /** Table is bussed. askReview=false when we're seating someone right onto it. */
+  async function readyTable(id: string | null, askForReview = true) {
     const t = tables.find(x => x.id === id);
     if (t?.needs_bussing) {
       await supabase.from("dining_tables").update({ needs_bussing: false }).eq("id", t.id);
       d.upsertTable({ ...t, needs_bussing: false });
-      reviewAfterBussing(t.id);
+      if (askForReview) reviewAfterBussing(t.id);
     }
   }
   /** Table just got bussed: the party that last ate there gets the review text (per Settings). */
@@ -83,7 +90,7 @@ export default function Board() {
     if (!reviewsOn || mode === "off") return;
     const recent = Date.now() - 4 * 3600 * 1000;
     const p = (parties || [])
-      .filter(x => x.table_id === tableId && x.status === "seated" && x.cleared_at && x.phone && !x.review_asked_at
+      .filter(x => partyTables(x).includes(tableId) && x.status === "seated" && x.cleared_at && x.phone && !x.review_asked_at
         && new Date(x.cleared_at).getTime() > recent)
       .sort((a, b) => new Date(b.cleared_at!).getTime() - new Date(a.cleared_at!).getTime())[0];
     if (!p) return;
@@ -104,34 +111,40 @@ export default function Board() {
     await update(p, { status: "notified", notified_at: new Date().toISOString() },
       `Press ${p.pager} on the pager base to buzz ${p.name.split(" ")[0]}`);
   }
-  async function seatParty(p: Party, tableId: string | null) {
-    const ok = await update(p, { status: "seated", ...(tables.length ? { table_id: tableId } : {}) },
-      `${p.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}${p.pager ? `. Collect pager ${p.pager}` : ""}`);
-    if (ok) readyTable(tableId);
+  async function seatParty(p: Party, ids: string[]) {
+    const ok = await update(p, { status: "seated", ...(tables.length ? tableFields(ids) : {}) } as Partial<Party>,
+      `${p.name} seated${atTables(ids)}${p.pager ? `. Collect pager ${p.pager}` : ""}`);
+    if (ok) ids.forEach(id => readyTable(id, false));
   }
-  async function moveParty(p: Party, tableId: string | null) {
-    if (await update(p, { table_id: tableId }, tableId ? `Moved to table ${tableLabel(tableId)}` : "Table removed")) readyTable(tableId);
+  async function moveParty(p: Party, ids: string[]) {
+    if (await update(p, tableFields(ids) as Partial<Party>, ids.length ? `Moved${atTables(ids)}` : "Table removed"))
+      ids.forEach(id => readyTable(id, false));
   }
   async function clearTable(p: Party) {
-    const t = tables.find(x => x.id === p.table_id);
-    await update(p, { cleared_at: new Date().toISOString() } as Partial<Party>, `Table ${t?.label || ""} cleared`);
-    if (t) { await supabase.from("dining_tables").update({ needs_bussing: true }).eq("id", t.id); d.upsertTable({ ...t, needs_bussing: true }); }
+    const ts = partyTables(p).map(id => tables.find(x => x.id === id)).filter(Boolean) as DiningTable[];
+    await update(p, { cleared_at: new Date().toISOString() } as Partial<Party>,
+      ts.length > 1 ? `Tables ${ts.map(t => t.label).join("+")} cleared` : `Table ${ts[0]?.label || ""} cleared`);
+    if (ts.length) {
+      await supabase.from("dining_tables").update({ needs_bussing: true }).in("id", ts.map(t => t.id));
+      ts.forEach(t => d.upsertTable({ ...t, needs_bussing: true }));
+    }
   }
   async function askReview(p: Party) {
     const { data, error } = await supabase.rpc("request_feedback", { p_party: p.id });
     if (error || !data) return toast(error ? friendlyError(error) : "Couldn't make the review link. Try again.");
     setReview({ party: p, token: data as string });
   }
-  async function seatReservation(r: Reservation, tableId: string | null) {
+  async function seatReservation(r: Reservation, ids: string[]) {
+    const tableId = ids[0] ?? null;
     const { data, error } = await supabase.from("parties").insert({
       business_id: business.id, name: r.name, phone: r.phone, size: r.size, notes: r.notes, tags: r.tags,
-      status: "seated", source: "reservation", table_id: tableId, reservation_id: r.id,
+      status: "seated", source: "reservation", ...tableFields(ids), reservation_id: r.id,
     }).select().single();
     if (error) return toast(friendlyError(error));
     d.upsertParty(data as Party);
     const { error: e2 } = await supabase.from("reservations").update({ status: "seated", party_id: (data as Party).id, table_id: tableId }).eq("id", r.id);
-    if (e2) toast(friendlyError(e2)); else toast(`${r.name} seated${tableId ? ` at table ${tableLabel(tableId)}` : ""}`);
-    readyTable(tableId);
+    if (e2) toast(friendlyError(e2)); else toast(`${r.name} seated${atTables(ids)}`);
+    ids.forEach(id => readyTable(id, false));
     d.reload();
   }
   async function seatWalkIn(t: DiningTable, size: number, name: string) {
@@ -139,12 +152,17 @@ export default function Board() {
       business_id: business.id, name: name.trim() || "Walk-in", size, status: "seated", table_id: t.id,
     }).select().single();
     if (error) return toast(friendlyError(error));
-    d.upsertParty(data as Party); readyTable(t.id);
+    d.upsertParty(data as Party); readyTable(t.id, false);
     toast(`Walk-in seated at table ${t.label}`);
   }
 
   /** Seat button: choose a table first if the floor plan is set up. */
-  const startSeat = (p: Party) => (seatable.length ? setPick({ party: p }) : seatParty(p, null));
+  /** Tapped a table, then a party: too big for it? Open the picker in combine mode with this table already picked. */
+  const startSeatAt = (p: Party, t: DiningTable) =>
+    (combineOn && p.size > t.seats ? setPick({ party: p, preset: [t.id] }) : seatParty(p, [t.id]));
+  const startResAt = (r: Reservation, t: DiningTable) =>
+    (combineOn && r.size > t.seats ? setPick({ reservation: r, preset: [t.id] }) : seatReservation(r, [t.id]));
+  const startSeat = (p: Party) => (seatable.length ? setPick({ party: p }) : seatParty(p, []));
 
   /* ---------- views ---------- */
   const today = startOfTodayISO();
@@ -219,7 +237,7 @@ export default function Board() {
           ) : (
             <div className="list">
               {rows.map((p, i) => (
-                <PartyCard key={p.id} p={p} index={i} canWrite tableLabel={tableLabel(p.table_id)}
+                <PartyCard key={p.id} p={p} index={i} canWrite tableLabel={tablesLabel(partyTables(p))}
                   onText={() => (p.pager != null ? buzz(p) : setText({ party: p, kind: "ready" }))}
                   onSeat={() => startSeat(p)}
                   onClear={() => clearTable(p)}
@@ -257,7 +275,7 @@ export default function Board() {
 
       {/* ---------- RESERVATIONS ---------- */}
       {view === "reservations" && !d.needsUpdate && (
-        <ReservationsView tables={tables} onSeat={r => (seatable.length ? setPick({ reservation: r }) : seatReservation(r, null))} />
+        <ReservationsView tables={tables} onSeat={r => (seatable.length ? setPick({ reservation: r }) : seatReservation(r, []))} />
       )}
 
       {/* ---------- sheets ---------- */}
@@ -286,12 +304,13 @@ export default function Board() {
           title={pick.moving ? `Move ${pick.party?.name}` : `Seat ${pick.party?.name || pick.reservation?.name}`}
           size={pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info} rooms={business.rooms}
           suggested={pick.reservation?.table_id}
+          canCombine={combineOn} preset={pick.preset}
           onClose={() => setPick(null)}
-          onPick={id => {
+          onPick={ids => {
             const p = pick; setPick(null);
-            if (p.reservation) seatReservation(p.reservation, id);
-            else if (p.party && p.moving) moveParty(p.party, id);
-            else if (p.party) seatParty(p.party, id);
+            if (p.reservation) seatReservation(p.reservation, ids);
+            else if (p.party && p.moving) moveParty(p.party, ids);
+            else if (p.party) seatParty(p.party, ids);
           }} />
       )}
 
@@ -314,7 +333,7 @@ export default function Board() {
               {resToday.map(r => (
                 <div key={r.id} className="member">
                   <div><b style={{ fontWeight: 500 }}>{new Date(r.starts_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</b> · {r.name}, {r.size}</div>
-                  {!party && <button className="btn seat sm" onClick={() => { close(); seatReservation(r, t.id); }}>Seat</button>}
+                  {!party && <button className="btn seat sm" onClick={() => { close(); startResAt(r, t); }}>Seat</button>}
                 </div>
               ))}
             </>}
@@ -328,7 +347,7 @@ export default function Board() {
                 <label className="f" style={{ marginTop: 4 }}>Seat from the waitlist</label>
                 {active.length === 0 && <p className="small">No one is waiting.</p>}
                 {active.slice(0, 6).map(p => (
-                  <button key={p.id} className="btn ghost" onClick={() => { close(); seatParty(p, t.id); }}>
+                  <button key={p.id} className="btn ghost" onClick={() => { close(); startSeatAt(p, t); }}>
                     {p.name}, {p.size}{p.size > t.seats ? " (larger than table)" : ""}
                   </button>
                 ))}
