@@ -7,7 +7,7 @@ import { Spinner } from "../components/ui";
 
 interface R {
   business: string; brand_color: string; slug: string; timezone: string;
-  name: string; size: number; starts_at: string; status: string; can_cancel: boolean;
+  name: string; size: number; starts_at: string; status: string; can_cancel: boolean; event?: string | null;
   cover_url?: string | null; logo_url?: string | null;
 }
 
@@ -39,7 +39,7 @@ export default function GuestReservation() {
   const date = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: r.timezone });
   const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: r.timezone });
   const end = new Date(d.getTime() + 90 * 60000);
-  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${r.business}, party of ${r.size}`)}&dates=${d.toISOString().replace(/[-:]|\.\d{3}/g, "")}/${end.toISOString().replace(/[-:]|\.\d{3}/g, "")}`;
+  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${r.event ? `${r.event} at ` : ""}${r.business}, party of ${r.size}`)}&dates=${d.toISOString().replace(/[-:]|\.\d{3}/g, "")}/${end.toISOString().replace(/[-:]|\.\d{3}/g, "")}`;
   const cancelled = r.status === "cancelled" || r.status === "noshow";
 
   return (
@@ -49,6 +49,7 @@ export default function GuestReservation() {
       </BrandHero>
       <div className="page center">
         <div className="card" style={{ marginTop: 0 }}>
+          {r.event && <p className="ev-tag">{r.event}</p>}
           <div className="serif" style={{ fontSize: 30 }}>{time}</div>
           <p style={{ margin: "4px 0 0", fontSize: 18 }}>{date}</p>
           <p className="small" style={{ marginTop: 6 }}>Party of {r.size}</p>

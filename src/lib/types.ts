@@ -96,6 +96,12 @@ export interface DiningTable {
 
 export type ResStatus = "booked" | "arrived" | "seated" | "cancelled" | "noshow";
 
+export interface BookingEvent {
+  id: string; business_id: string; event_date: string; title: string; note: string | null;
+  open_time: string; last_time: string; slot_min: number; cap: number;
+  min_party: number; max_party: number; enabled: boolean; created_at: string;
+}
+
 export interface Reservation {
   id: string;
   business_id: string;
@@ -114,6 +120,7 @@ export interface Reservation {
   reminded_at: string | null;
   sms_consent?: boolean;
   email?: string | null;
+  event_id?: string | null;
 }
 
 export interface Member {

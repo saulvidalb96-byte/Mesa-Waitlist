@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
-import type { Business, DiningTable, Reservation } from "../lib/types";
+import type { BookingEvent, Business, DiningTable, Reservation } from "../lib/types";
 import { isSeatable, resIsOpen, roomList, roomOf } from "../lib/types";
 import { fmtPhone, toE164 } from "../lib/format";
 import { fillTemplate, resDateTime } from "../lib/template";
@@ -28,11 +28,13 @@ export default function ReservationsView({ tables, onSeat }: { tables: DiningTab
   const toast = useToast();
   const [day, setDay] = useState(() => new Date());
   const [list, setList] = useState<Reservation[] | null>(null);
+  const [events, setEvents] = useState<BookingEvent[]>([]);   // event nights on this day
   const [form, setForm] = useState<{ r: Reservation | null } | null>(null);
   const [menu, setMenu] = useState<Reservation | null>(null);
   const [text, setText] = useState<{ r: Reservation; kind: "res_confirm" | "res_reminder" } | null>(null);
   const isManager = role === "owner" || role === "manager";
   const label = (id: string | null) => tables.find(t => t.id === id)?.label;
+  const evTitle = (r: Reservation) => (r.event_id ? events.find(e => e.id === r.event_id)?.title || "Event" : undefined);
 
   const load = useCallback(async () => {
     const { from, to } = dayRange(day);
@@ -40,6 +42,8 @@ export default function ReservationsView({ tables, onSeat }: { tables: DiningTab
       .gte("starts_at", from).lt("starts_at", to).order("starts_at");
     if (error) { toast(friendlyError(error)); setList([]); return; }
     setList(data as Reservation[]);
+    const { data: evs } = await supabase.from("booking_events").select("*").eq("business_id", business.id).eq("event_date", ymd(day));
+    setEvents((evs as BookingEvent[]) || []);
   }, [business.id, day, toast]);
 
   useEffect(() => {
@@ -80,12 +84,17 @@ export default function ReservationsView({ tables, onSeat }: { tables: DiningTab
       </div>
       <main className="wrap">
         {list && list.length > 0 && <p className="small" style={{ margin: "6px 2px 0" }}>{list.filter(r => r.status !== "cancelled" && r.status !== "noshow").length} reservations, {covers} guests</p>}
+        {events.map(e => {
+          const guests = (list || []).filter(r => r.event_id === e.id && resIsOpen(r)).reduce((n, r) => n + r.size, 0);
+          const t = (x: string) => { const [h, m] = x.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+          return <div key={e.id} className="ev-banner"><b>{e.title}</b> · {t(e.open_time.slice(0, 5))} to {t(e.last_time.slice(0, 5))} seatings · {guests} guests booked{e.enabled ? "" : " · closed online"}</div>;
+        })}
         {!list ? <Spinner /> : list.length === 0 ? (
           <div className="empty"><div className="big">No reservations {isToday ? "today" : "this day"}</div>Tap Add reservation to book a guest.</div>
         ) : <>
-          {groups.open.length > 0 && <><div className="res-group">Upcoming</div><div className="list">{groups.open.map(r => <ResCard key={r.id} r={r} table={label(r.table_id)} onSeat={() => onSeat(r)} onText={() => setText({ r, kind: r.confirmed_at ? "res_reminder" : "res_confirm" })} onMenu={() => setMenu(r)} />)}</div></>}
-          {groups.seated.length > 0 && <><div className="res-group">Seated</div><div className="list">{groups.seated.map(r => <ResCard key={r.id} r={r} table={label(r.table_id)} onMenu={() => setMenu(r)} />)}</div></>}
-          {groups.gone.length > 0 && <><div className="res-group">Cancelled and no-shows</div><div className="list">{groups.gone.map(r => <ResCard key={r.id} r={r} table={label(r.table_id)} onMenu={() => setMenu(r)} />)}</div></>}
+          {groups.open.length > 0 && <><div className="res-group">Upcoming</div><div className="list">{groups.open.map(r => <ResCard key={r.id} r={r} eventTitle={evTitle(r)} table={label(r.table_id)} onSeat={() => onSeat(r)} onText={() => setText({ r, kind: r.confirmed_at ? "res_reminder" : "res_confirm" })} onMenu={() => setMenu(r)} />)}</div></>}
+          {groups.seated.length > 0 && <><div className="res-group">Seated</div><div className="list">{groups.seated.map(r => <ResCard key={r.id} r={r} eventTitle={evTitle(r)} table={label(r.table_id)} onMenu={() => setMenu(r)} />)}</div></>}
+          {groups.gone.length > 0 && <><div className="res-group">Cancelled and no-shows</div><div className="list">{groups.gone.map(r => <ResCard key={r.id} r={r} eventTitle={evTitle(r)} table={label(r.table_id)} onMenu={() => setMenu(r)} />)}</div></>}
         </>}
       </main>
 
@@ -134,7 +143,7 @@ export default function ReservationsView({ tables, onSeat }: { tables: DiningTab
   );
 }
 
-function ResCard({ r, table, onSeat, onText, onMenu }: { r: Reservation; table?: string; onSeat?: () => void; onText?: () => void; onMenu: () => void }) {
+function ResCard({ r, table, onSeat, onText, onMenu, eventTitle }: { r: Reservation; table?: string; onSeat?: () => void; onText?: () => void; onMenu: () => void; eventTitle?: string }) {
   const mins = (new Date(r.starts_at).getTime() - Date.now()) / 60000;
   const late = resIsOpen(r) && mins < -15;
   return (
@@ -153,6 +162,7 @@ function ResCard({ r, table, onSeat, onText, onMenu }: { r: Reservation; table?:
         {r.status === "seated" && <span className="tag green">Seated</span>}
         {r.status === "cancelled" && <span className="tag">Cancelled</span>}
         {r.status === "noshow" && <span className="tag red">No-show</span>}
+        {eventTitle && <span className="tag pager">{eventTitle}</span>}
         {r.source === "online" && <span className="tag brand">Booked online</span>}
         {r.phone && r.sms_consent === false && <span className="tag">No texts</span>}
         {r.confirmed_at && <span className="tag gold">Confirmation sent</span>}
@@ -218,9 +228,14 @@ function ResForm({ business, r, day, tables, existing, onSaved, onClose }: {
     if (p && !consent && r?.source !== "online") return setErr("Ask the guest if we can text them and check the box, or leave the phone blank.");
     if (isNaN(startsAt.getTime())) return setErr("Choose a date and time.");
     setBusy(true);
+    // During an event night's hours? Link it so it counts toward that night's capacity.
+    const { data: evs, error: evErr } = await supabase.from("booking_events").select("id, open_time, last_time")
+      .eq("business_id", business.id).eq("event_date", date);
+    const ev = (evs as { id: string; open_time: string; last_time: string }[] | null)?.find(x => time >= x.open_time.slice(0, 5) && time <= x.last_time.slice(0, 5));
     const row = { name: name.trim(), phone: p, size, starts_at: startsAt.toISOString(), duration_min: duration,
       table_id: tableId || null, notes: notes.trim() || null, tags,
-      ...(r && r.sms_consent !== undefined ? { sms_consent: Boolean(p && consent) } : {}) };
+      ...(r && r.sms_consent !== undefined ? { sms_consent: Boolean(p && consent) } : {}),
+      ...(evErr ? {} : { event_id: ev?.id ?? null }) };
     const q = r
       ? supabase.from("reservations").update(row).eq("id", r.id).select().single()
       : supabase.from("reservations").insert({ ...row, business_id: business.id }).select().single();

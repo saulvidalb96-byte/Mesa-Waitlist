@@ -4,10 +4,10 @@ import QRCode from "qrcode";
 import { applyBrand, APP_NAME, useBiz } from "../App";
 import { friendlyError, supabase } from "../lib/supabase";
 import { addStaff } from "../lib/api";
-import type { Business, Feedback, Member, Role } from "../lib/types";
+import type { BookingEvent, Business, Feedback, Member, Role } from "../lib/types";
 import { fillTemplate } from "../lib/template";
 import { DEFAULT_REVIEW_SMS } from "../components/party";
-import { Chips, useToast } from "../components/ui";
+import { Chips, Sheet, useToast } from "../components/ui";
 import { BrandHero } from "../components/BrandHero";
 import { uploadBrandImage } from "../lib/branding";
 
@@ -135,6 +135,8 @@ export default function Settings() {
       {isManager && <BrandingSettings business={business} onSaved={reload} />}
 
       {isManager && <BookingSettings business={business} onSaved={reload} />}
+
+      {isManager && <EventSettings business={business} />}
 
       {isManager && <ReviewSettings business={business} onSaved={reload} />}
 
@@ -459,5 +461,163 @@ function ReviewSettings({ business, onSaved }: { business: Business; onSaved: ()
         {rated.length > 5 && <button type="button" className="linkish" style={{ marginTop: 10 }} onClick={() => setShowAll(v => !v)}>{showAll ? "Show less" : `Show all ${rated.length}`}</button>}
       </>}
     </form>
+  );
+}
+
+/* ---------- special event nights (e.g. Canela Nights) ---------- */
+const todayIn = (tz: string) => new Date().toLocaleDateString("en-CA", { timeZone: tz || "America/Los_Angeles" });
+const evDay = (ymd: string, o: Intl.DateTimeFormatOptions) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { ...o, timeZone: "UTC" }); };
+
+function EventSettings({ business }: { business: Business }) {
+  const toast = useToast();
+  const [list, setList] = useState<BookingEvent[] | null | "missing">(null);
+  const [edit, setEdit] = useState<Partial<BookingEvent> | null>(null);
+  const [booked, setBooked] = useState<Record<string, number>>({});
+  const [showPast, setShowPast] = useState(false);
+  const today = todayIn(business.timezone || "America/Los_Angeles");
+
+  async function load() {
+    const { data, error } = await supabase.from("booking_events").select("*").eq("business_id", business.id).order("event_date");
+    if (error) return setList("missing");
+    setList((data as BookingEvent[]) || []);
+    const { data: rs } = await supabase.from("reservations").select("event_id, size")
+      .eq("business_id", business.id).not("event_id", "is", null).in("status", ["booked", "arrived", "seated"]);
+    const by: Record<string, number> = {};
+    for (const r of (rs as { event_id: string; size: number }[]) || []) by[r.event_id] = (by[r.event_id] || 0) + r.size;
+    setBooked(by);
+  }
+  useEffect(() => { load(); }, [business.id]);
+
+  async function toggle(e: BookingEvent) {
+    const { error } = await supabase.from("booking_events").update({ enabled: !e.enabled }).eq("id", e.id);
+    if (error) return toast(friendlyError(error));
+    toast(e.enabled ? `${e.title} closed for online booking` : `${e.title} is open for booking`);
+    load();
+  }
+  async function copy(e: BookingEvent) {
+    const link = `${location.origin}/reserve/${business.slug}?event=${e.id}`;
+    try { await navigator.clipboard.writeText(link); toast("Event link copied"); } catch { toast(link); }
+  }
+
+  if (list === "missing") return (
+    <div className="card"><h3>Special events</h3>
+      <p className="small">Run <b>update-009-events.sql</b> in Supabase's SQL Editor, then refresh this page.</p></div>
+  );
+  const upcoming = (list || []).filter(e => e.event_date >= today);
+  const past = (list || []).filter(e => e.event_date < today).reverse();
+
+  return (
+    <div className="card">
+      <h3>Special events</h3>
+      <p className="small">Open specific nights for booking, like Canela Nights. Guests see them at the top of your booking page with their own times, even when regular online booking is off.</p>
+      {list === null ? <p className="small">Loading…</p> : upcoming.length === 0 ? (
+        <p className="small" style={{ marginTop: 10 }}>No upcoming events.</p>
+      ) : (
+        <div className="ev-admin">
+          {upcoming.map(e => (
+            <div className="ev-row" key={e.id}>
+              <div className="ev-date"><b>{evDay(e.event_date, { day: "numeric" })}</b>{evDay(e.event_date, { month: "short" })}</div>
+              <div className="ev-body">
+                <b>{e.title}</b>
+                <span className="small">{evDay(e.event_date, { weekday: "short" })} · {tl(e.open_time.slice(0, 5))} to {tl(e.last_time.slice(0, 5))} · {booked[e.id] || 0} guests booked</span>
+                <div className="ev-actions">
+                  <button type="button" className={`chip ${e.enabled ? "on" : ""}`} onClick={() => toggle(e)}>{e.enabled ? "Open for booking" : "Closed"}</button>
+                  <button type="button" className="linkish" onClick={() => copy(e)}>Copy link</button>
+                  <button type="button" className="linkish" onClick={() => setEdit(e)}>Edit</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <button type="button" className="btn primary block" style={{ marginTop: 14 }}
+        onClick={() => setEdit({ title: business.name.split(/\s|&/)[0] + " Nights", open_time: "18:00", last_time: "21:00", slot_min: 30, cap: 20, min_party: 1, max_party: 10, enabled: true })}>
+        Add an event night
+      </button>
+      {past.length > 0 && <button type="button" className="linkish" style={{ marginTop: 10 }} onClick={() => setShowPast(v => !v)}>{showPast ? "Hide past events" : `Past events (${past.length})`}</button>}
+      {showPast && past.map(e => <p className="small" key={e.id}>{evDay(e.event_date, { month: "short", day: "numeric", year: "numeric" })}: {e.title}, {booked[e.id] || 0} guests</p>)}
+      {edit && <EventSheet business={business} ev={edit} today={today} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
+    </div>
+  );
+}
+
+function EventSheet({ business, ev, today, onClose, onSaved }: {
+  business: Business; ev: Partial<BookingEvent>; today: string; onClose: () => void; onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [date, setDate] = useState(ev.event_date || "");
+  const [title, setTitle] = useState(ev.title || "");
+  const [open, setOpen] = useState((ev.open_time || "18:00").slice(0, 5));
+  const [last, setLast] = useState((ev.last_time || "21:00").slice(0, 5));
+  const [slotMin, setSlotMin] = useState(ev.slot_min || 30);
+  const [cap, setCap] = useState(ev.cap || 20);
+  const [maxP, setMaxP] = useState(ev.max_party || 10);
+  const [note, setNote] = useState(ev.note || "");
+  const [on, setOn] = useState(ev.enabled ?? true);
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const num = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, parseInt(v) || lo));
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!date) return toast("Pick the date of the event.");
+    if (!ev.id && date < today) return toast("Pick a date that hasn't passed.");
+    if (!title.trim()) return toast("Give the event a name.");
+    if (last < open) return toast("Last seating has to be after the first seating.");
+    setBusy(true);
+    const row = { business_id: business.id, event_date: date, title: title.trim(), open_time: open, last_time: last,
+      slot_min: slotMin, cap, min_party: 1, max_party: maxP, note: note.trim() || null, enabled: on };
+    const { error } = ev.id
+      ? await supabase.from("booking_events").update(row).eq("id", ev.id)
+      : await supabase.from("booking_events").insert(row);
+    setBusy(false);
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? "There's already an event that day. Edit that one instead." : friendlyError(error));
+    toast(ev.id ? "Event saved" : on ? `${title.trim()} is open for booking` : "Event saved, closed for now");
+    onSaved();
+  }
+  async function remove() {
+    if (!ev.id) return;
+    const { error } = await supabase.from("booking_events").delete().eq("id", ev.id);
+    if (error) return toast(friendlyError(error));
+    toast("Event deleted. Its reservations are kept as regular reservations.");
+    onSaved();
+  }
+
+  return (
+    <Sheet title={ev.id ? "Edit event" : "Add an event night"} onClose={onClose}>
+      <form onSubmit={save}>
+        <label className="f" htmlFor="evt">Event name</label>
+        <input id="evt" className="in" maxLength={60} value={title} onChange={e => setTitle(e.target.value)} placeholder="Canela Nights" />
+        <label className="f" htmlFor="evd">Date</label>
+        <input id="evd" className="in" type="date" min={ev.id ? undefined : today} value={date} onChange={e => setDate(e.target.value)} style={{ maxWidth: 220 }} />
+        <div className="two">
+          <div><label className="f" htmlFor="evo">First seating</label>
+            <select id="evo" className="in" value={open} onChange={e => setOpen(e.target.value)}>{TIMES.map(t => <option key={t} value={t}>{tl(t)}</option>)}</select></div>
+          <div><label className="f" htmlFor="evl">Last seating</label>
+            <select id="evl" className="in" value={last} onChange={e => setLast(e.target.value)}>{TIMES.map(t => <option key={t} value={t}>{tl(t)}</option>)}</select></div>
+        </div>
+        <label className="f">Times every</label>
+        <Chips options={[15, 30, 60]} value={slotMin} onChange={setSlotMin} label={v => `${v} min`} />
+        <div className="two">
+          <div><label className="f" htmlFor="evc">Most guests per time slot</label>
+            <input id="evc" className="in" type="number" inputMode="numeric" min={1} max={500} value={cap} onChange={e => setCap(num(e.target.value, 1, 500))} /></div>
+          <div><label className="f" htmlFor="evm">Largest party online</label>
+            <input id="evm" className="in" type="number" inputMode="numeric" min={1} max={99} value={maxP} onChange={e => setMaxP(num(e.target.value, 1, 99))} /></div>
+        </div>
+        <label className="f" htmlFor="evn">Note for guests (optional)</label>
+        <textarea id="evn" className="in" maxLength={300} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="Live music, dinner menu and cocktails. 21+ after 9 PM." />
+        <label className="switch" style={{ marginTop: 14 }}>
+          <span><b style={{ fontWeight: 500 }}>Open for online booking</b></span>
+          <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />
+        </label>
+        <button className="btn primary block" style={{ marginTop: 16 }} disabled={busy}>{busy ? "Saving…" : ev.id ? "Save event" : "Add event"}</button>
+        {ev.id && (confirmDel
+          ? <div className="foot" style={{ marginTop: 10 }}>
+              <button type="button" className="btn ghost" onClick={() => setConfirmDel(false)}>Keep it</button>
+              <button type="button" className="btn danger" onClick={remove}>Delete event</button>
+            </div>
+          : <button type="button" className="linkish" style={{ marginTop: 12 }} onClick={() => setConfirmDel(true)}>Delete this event</button>)}
+      </form>
+    </Sheet>
   );
 }

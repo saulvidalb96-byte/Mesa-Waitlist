@@ -273,3 +273,30 @@ textarea.in { min-height: 76px; resize: vertical; font-size: 15px; line-height: 
 .combine-foot .small { margin: 0 0 10px; }
 .combine-foot b.short { color: var(--danger, #A3412F); }
 .floor-svg .join-link { stroke: var(--deep); stroke-width: 6; stroke-dasharray: 2 12; stroke-linecap: round; opacity: .55; }
+/* ---------- special events ---------- */
+.events-card h3 { margin-bottom: 10px; }
+.event-list { display: grid; gap: 10px; }
+.event-pick {
+  display: grid; grid-template-columns: 58px 1fr auto; gap: 14px; align-items: center; text-align: left;
+  width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: #fff; cursor: pointer;
+  font: inherit; color: inherit;
+}
+.event-pick:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.event-pick.on { border-color: var(--deep); box-shadow: inset 0 0 0 1px var(--deep); }
+.ev-date {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; height: 58px; border-radius: 12px;
+  background: var(--deep); color: #F6EFE6; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; line-height: 1.1;
+}
+.ev-date b { font-family: var(--serif); font-size: 26px; font-weight: 600; text-transform: none; letter-spacing: 0; font-variant-numeric: lining-nums; }
+.ev-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ev-body > b { font-family: var(--serif); font-size: 20px; font-weight: 600; }
+.ev-body > span { font-size: 14px; color: var(--muted); }
+.ev-body .ev-note { color: var(--ink, inherit); font-size: 14px; }
+.ev-cta { font-size: 14px; font-weight: 500; color: var(--brand); white-space: nowrap; }
+.event-pick.on .ev-cta { color: var(--deep); }
+.ev-tag { margin: 0 0 6px; font-family: var(--serif); font-size: 20px; color: var(--brand); }
+.ev-admin { display: grid; gap: 12px; margin-top: 12px; }
+.ev-row { display: grid; grid-template-columns: 58px 1fr; gap: 14px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ev-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
+.ev-banner { margin: 10px 2px 0; padding: 10px 14px; border-radius: 12px; background: var(--deep); color: #F6EFE6; font-size: 14px; }
+.ev-banner b { font-family: var(--serif); font-size: 17px; font-weight: 600; }
