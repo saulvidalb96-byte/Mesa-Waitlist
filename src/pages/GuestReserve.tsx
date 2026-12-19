@@ -12,7 +12,7 @@ interface Info {
   timezone: string; today: string; cover_url?: string | null; logo_url?: string | null;
   events?: GuestEvent[];
 }
-interface GuestEvent { id: string; date: string; title: string; note: string | null; open: string; last: string; min_party: number; max_party: number }
+interface GuestEvent { id: string; date: string; title: string; note: string | null; open: string; last: string; min_party: number; max_party: number; image_url?: string | null }
 interface Slot { time: string; starts_at: string; available: boolean }
 
 /* Dates are handled as YYYY-MM-DD in the restaurant's own time zone, so a guest in another zone sees the restaurant's days. */
@@ -112,8 +112,9 @@ export default function GuestReserve() {
             <h3>Special events</h3>
             <div className="event-list">
               {events.map(x => (
-                <button key={x.id} type="button" className={`event-pick ${ev?.id === x.id ? "on" : ""}`} aria-pressed={ev?.id === x.id}
+                <button key={x.id} type="button" className={`event-pick ${ev?.id === x.id ? "on" : ""} ${x.image_url ? "has-photo" : ""}`} aria-pressed={ev?.id === x.id}
                   onClick={() => chooseEvent(ev?.id === x.id ? null : x)}>
+                  {x.image_url && /^https:\/\//.test(x.image_url) && <img className="ev-photo" src={x.image_url} alt={`${x.title} flyer`} loading="lazy" />}
                   <span className="ev-date"><b>{dayLabel(x.date, { day: "numeric" })}</b>{dayLabel(x.date, { month: "short" })}</span>
                   <span className="ev-body">
                     <b>{x.title}</b>

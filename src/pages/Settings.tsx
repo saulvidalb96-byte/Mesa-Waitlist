@@ -516,7 +516,7 @@ function EventSettings({ business }: { business: Business }) {
         <div className="ev-admin">
           {upcoming.map(e => (
             <div className="ev-row" key={e.id}>
-              <div className="ev-date"><b>{evDay(e.event_date, { day: "numeric" })}</b>{evDay(e.event_date, { month: "short" })}</div>
+              <div className="ev-date" style={e.image_url ? { backgroundImage: `linear-gradient(rgba(30,16,10,.55),rgba(30,16,10,.55)),url("${encodeURI(e.image_url)}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}><b>{evDay(e.event_date, { day: "numeric" })}</b>{evDay(e.event_date, { month: "short" })}</div>
               <div className="ev-body">
                 <b>{e.title}</b>
                 <span className="small">{evDay(e.event_date, { weekday: "short" })} · {tl(e.open_time.slice(0, 5))} to {tl(e.last_time.slice(0, 5))} · {booked[e.id] || 0} guests booked</span>
@@ -556,6 +556,16 @@ function EventSheet({ business, ev, today, onClose, onSaved }: {
   const [on, setOn] = useState(ev.enabled ?? true);
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [image, setImage] = useState<string | null>(ev.image_url || null);
+  const [uploading, setUploading] = useState(false);
+  const photosOn = ev.id ? ev.image_url !== undefined : true;   // column exists once update-010 is run
+  async function pickPhoto(f?: File) {
+    if (!f) return;
+    setUploading(true);
+    try { setImage(await uploadBrandImage(business.id, f, "event")); }
+    catch (e) { toast(e instanceof Error ? e.message : "Couldn't upload that photo."); }
+    setUploading(false);
+  }
   const num = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, parseInt(v) || lo));
 
   async function save(e: FormEvent) {
@@ -566,12 +576,14 @@ function EventSheet({ business, ev, today, onClose, onSaved }: {
     if (last < open) return toast("Last seating has to be after the first seating.");
     setBusy(true);
     const row = { business_id: business.id, event_date: date, title: title.trim(), open_time: open, last_time: last,
-      slot_min: slotMin, cap, min_party: 1, max_party: maxP, note: note.trim() || null, enabled: on };
+      slot_min: slotMin, cap, min_party: 1, max_party: maxP, note: note.trim() || null, enabled: on,
+      ...(image || ev.image_url ? { image_url: image } : {}) };
     const { error } = ev.id
       ? await supabase.from("booking_events").update(row).eq("id", ev.id)
       : await supabase.from("booking_events").insert(row);
     setBusy(false);
-    if (error) return toast(/duplicate|unique/i.test(error.message) ? "There's already an event that day. Edit that one instead." : friendlyError(error));
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? "There's already an event that day. Edit that one instead."
+      : /image_url/i.test(error.message) ? "Run update-010-event-photos.sql in Supabase to add event photos." : friendlyError(error));
     toast(ev.id ? "Event saved" : on ? `${title.trim()} is open for booking` : "Event saved, closed for now");
     onSaved();
   }
@@ -604,6 +616,25 @@ function EventSheet({ business, ev, today, onClose, onSaved }: {
           <div><label className="f" htmlFor="evm">Largest party online</label>
             <input id="evm" className="in" type="number" inputMode="numeric" min={1} max={99} value={maxP} onChange={e => setMaxP(num(e.target.value, 1, 99))} /></div>
         </div>
+        {photosOn && <>
+          <label className="f">Photo or flyer (optional)</label>
+          {image ? (
+            <div className="ev-photo-edit">
+              <img src={image} alt="Event photo" />
+              <div className="ev-actions">
+                <label className="linkish" style={{ cursor: "pointer" }}>Change photo
+                  <input type="file" accept="image/*" hidden onChange={e => pickPhoto(e.target.files?.[0])} /></label>
+                <button type="button" className="linkish" onClick={() => setImage(null)}>Remove</button>
+              </div>
+            </div>
+          ) : (
+            <label className="btn ghost block" style={{ cursor: "pointer" }}>
+              {uploading ? "Uploading…" : "Upload a photo or flyer"}
+              <input type="file" accept="image/*" hidden disabled={uploading} onChange={e => pickPhoto(e.target.files?.[0])} />
+            </label>
+          )}
+          <p className="small">Shows on your booking page for this event. A square or portrait flyer works well. The whole image shows, so text on it won't get cut off.</p>
+        </>}
         <label className="f" htmlFor="evn">Note for guests (optional)</label>
         <textarea id="evn" className="in" maxLength={300} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="Live music, dinner menu and cocktails. 21+ after 9 PM." />
         <label className="switch" style={{ marginTop: 14 }}>

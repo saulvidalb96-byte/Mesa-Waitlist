@@ -13,14 +13,14 @@ async function shrink(file: File, maxSide: number, keepAlpha: boolean): Promise<
 }
 
 /** Upload a cover photo or logo for a business and return its public link. */
-export async function uploadBrandImage(businessId: string, file: File, kind: "cover" | "logo"): Promise<string> {
+export async function uploadBrandImage(businessId: string, file: File, kind: "cover" | "logo" | "event"): Promise<string> {
   if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(jpe?g|png|webp|heic)$/i.test(file.name)) {
     throw new Error("Choose a photo (JPG or PNG).");
   }
   const keepAlpha = kind === "logo" && file.type === "image/png";
-  const { blob, ext, type } = await shrink(file, kind === "cover" ? 2000 : 600, keepAlpha);
+  const { blob, ext, type } = await shrink(file, kind === "logo" ? 600 : kind === "event" ? 1600 : 2000, keepAlpha);
   const path = `${businessId}/${kind}-${Date.now()}.${ext}`;
   const { error } = await supabase.storage.from("branding").upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
-  if (error) throw new Error(/row-level|not authorized|Unauthorized/i.test(error.message) ? "Only owners and managers can change branding." : /bucket/i.test(error.message) ? "Run update-005-branding.sql in Supabase first." : error.message);
+  if (error) throw new Error(/row-level|not authorized|Unauthorized/i.test(error.message) ? "Only owners and managers can upload photos." : /bucket/i.test(error.message) ? "Run update-005-branding.sql in Supabase first." : error.message);
   return supabase.storage.from("branding").getPublicUrl(path).data.publicUrl;
 }

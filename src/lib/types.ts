@@ -100,6 +100,7 @@ export interface BookingEvent {
   id: string; business_id: string; event_date: string; title: string; note: string | null;
   open_time: string; last_time: string; slot_min: number; cap: number;
   min_party: number; max_party: number; enabled: boolean; created_at: string;
+  image_url?: string | null;
 }
 
 export interface Reservation {
