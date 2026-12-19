@@ -15,6 +15,14 @@
   to = "/.netlify/functions/:splat"
   status = 200
 
+# Canela's guest address: reserve.canelabrunch.com opens the booking page.
+# Staff sign in at mesa-waitlist.netlify.app.
+[[redirects]]
+  from = "https://reserve.canelabrunch.com/"
+  to = "/reserve/canela"
+  status = 302
+  force = true
+
 # Single-page app: every other path loads the app
 [[redirects]]
   from = "/*"
