@@ -38,9 +38,9 @@ export default function Board() {
   const tableFields = (ids: string[]) => ({ table_id: ids[0] ?? null, ...(combineOn ? { joined_table_ids: ids.slice(1) } : {}) });
   const [review, setReview] = useState<{ party: Party; token: string } | null>(null);
   const reviewsOn = business.sms_review !== undefined;
-  const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean; preset?: string[] } | null>(null);
+  const [pick, setPick] = useState<{ party?: Party; reservation?: Reservation; moving?: boolean; preset?: string[]; walkIn?: { size: number; name: string }; combineOnly?: boolean } | null>(null);
   const [tableSheet, setTableSheet] = useState<DiningTable | null>(null);
-  const [walkIn, setWalkIn] = useState<DiningTable | null>(null);
+  const [walkIn, setWalkIn] = useState<{ ids: string[]; size?: number; name?: string; chooser?: boolean } | null>(null);
   const isManager = role === "owner" || role === "manager";
   const rooms = useMemo(() => roomList(business.rooms, tables), [business.rooms, tables]);
   const [room, setRoom] = useState<string>(() => sessionStorage.getItem("mesa.room") || "");
@@ -147,13 +147,13 @@ export default function Board() {
     ids.forEach(id => readyTable(id, false));
     d.reload();
   }
-  async function seatWalkIn(t: DiningTable, size: number, name: string) {
+  async function seatWalkIn(ids: string[], size: number, name: string) {
     const { data, error } = await supabase.from("parties").insert({
-      business_id: business.id, name: name.trim() || "Walk-in", size, status: "seated", table_id: t.id,
+      business_id: business.id, name: name.trim() || "Walk-in", size, status: "seated", ...tableFields(ids),
     }).select().single();
     if (error) return toast(friendlyError(error));
-    d.upsertParty(data as Party); readyTable(t.id, false);
-    toast(`Walk-in seated at table ${t.label}`);
+    d.upsertParty(data as Party); ids.forEach(id => readyTable(id, false));
+    toast(`${name.trim() || "Walk-in"} seated${atTables(ids)}`);
   }
 
   /** Seat button: choose a table first if the floor plan is set up. */
@@ -301,14 +301,18 @@ export default function Board() {
 
       {pick && (
         <TablePicker
-          title={pick.moving ? `Move ${pick.party?.name}` : `Seat ${pick.party?.name || pick.reservation?.name}`}
-          size={pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info} rooms={business.rooms}
+          title={pick.combineOnly ? "Combine tables" : pick.walkIn ? `Seat ${pick.walkIn.name.trim() || "walk-in"}, ${pick.walkIn.size}`
+            : pick.moving ? `Move ${pick.party?.name}` : `Seat ${pick.party?.name || pick.reservation?.name}`}
+          size={pick.combineOnly ? 0 : pick.walkIn?.size || pick.party?.size || pick.reservation?.size || 2} tables={tables} info={info} rooms={business.rooms}
+          actionLabel={pick.combineOnly ? l => `Next: who's sitting at ${l}` : undefined}
           suggested={pick.reservation?.table_id}
           canCombine={combineOn} preset={pick.preset}
           onClose={() => setPick(null)}
           onPick={ids => {
             const p = pick; setPick(null);
-            if (p.reservation) seatReservation(p.reservation, ids);
+            if (p.combineOnly) setWalkIn({ ids, chooser: true });
+            else if (p.walkIn) seatWalkIn(ids, p.walkIn.size, p.walkIn.name);
+            else if (p.reservation) seatReservation(p.reservation, ids);
             else if (p.party && p.moving) moveParty(p.party, ids);
             else if (p.party) seatParty(p.party, ids);
           }} />
@@ -344,6 +348,8 @@ export default function Board() {
               </>}
               {!party && st.state === "bussing" && <button className="btn primary" onClick={() => { close(); readyTable(t.id); toast(`Table ${t.label} is ready`); }}>Mark table ready</button>}
               {!party && <>
+                <button className="btn primary" onClick={() => { close(); setWalkIn({ ids: [t.id] }); }}>Seat a walk-in</button>
+                {combineOn && <button className="btn ghost" onClick={() => { close(); setPick({ combineOnly: true, preset: [t.id] }); }}>Combine with other tables</button>}
                 <label className="f" style={{ marginTop: 4 }}>Seat from the waitlist</label>
                 {active.length === 0 && <p className="small">No one is waiting.</p>}
                 {active.slice(0, 6).map(p => (
@@ -351,14 +357,21 @@ export default function Board() {
                     {p.name}, {p.size}{p.size > t.seats ? " (larger than table)" : ""}
                   </button>
                 ))}
-                <button className="btn ghost" onClick={() => { close(); setWalkIn(t); }}>Seat a walk-in</button>
               </>}
             </div>
           </Sheet>
         );
       })()}
 
-      {walkIn && <WalkInSheet table={walkIn} onClose={() => setWalkIn(null)} onSeat={(size, name) => { setWalkIn(null); seatWalkIn(walkIn, size, name); }} />}
+      {walkIn && (
+        <WalkInSheet tables={walkIn.ids.map(id => tables.find(t => t.id === id)).filter(Boolean) as DiningTable[]}
+          size0={walkIn.size} name0={walkIn.name} canCombine={combineOn}
+          waitlist={walkIn.chooser ? active : undefined}
+          onClose={() => setWalkIn(null)}
+          onSeat={(size, name) => { const w = walkIn; setWalkIn(null); seatWalkIn(w.ids, size, name); }}
+          onSeatParty={p => { const w = walkIn; setWalkIn(null); seatParty(p, w.ids); }}
+          onCombine={(size, name) => { const w = walkIn; setWalkIn(null); setPick({ walkIn: { size, name }, preset: w.ids }); }} />
+      )}
 
       {menu && (
         <Sheet title={`${menu.name}, ${menu.size}`} onClose={() => setMenu(null)}>
@@ -384,18 +397,41 @@ export default function Board() {
   );
 }
 
-function WalkInSheet({ table, onSeat, onClose }: { table: DiningTable; onSeat: (size: number, name: string) => void; onClose: () => void }) {
-  const [size, setSize] = useState(Math.min(table.seats, 4));
-  const [name, setName] = useState("");
+function WalkInSheet({ tables, size0, name0, canCombine, waitlist, onSeat, onSeatParty, onCombine, onClose }: {
+  tables: DiningTable[]; size0?: number; name0?: string; canCombine: boolean;
+  waitlist?: Party[];                                   // after combining: also offer waiting parties
+  onSeat: (size: number, name: string) => void; onSeatParty: (p: Party) => void;
+  onCombine: (size: number, name: string) => void; onClose: () => void;
+}) {
+  const seats = tables.reduce((n, t) => n + t.seats, 0);
+  const labels = tables.map(t => t.label).join("+");
+  const [size, setSize] = useState(size0 || Math.min(Math.max(seats, 1), tables.length > 1 ? seats : 4));
+  const [name, setName] = useState(name0 || "");
+  const sizes = Array.from({ length: Math.max(12, Math.min(40, seats + 4)) }, (_, i) => i + 1);
+  const tooBig = size > seats;
   return (
-    <Sheet title={`Walk-in at table ${table.label}`} onClose={onClose}>
+    <Sheet title={tables.length > 1 ? `Tables ${labels}` : `Walk-in at table ${labels}`} onClose={onClose}>
+      <p className="small" style={{ marginTop: -8 }}>{seats} seats{tables.length > 1 ? " combined" : ""}</p>
+      {waitlist && waitlist.length > 0 && <>
+        <label className="f">Seat from the waitlist</label>
+        <div className="stack">
+          {waitlist.slice(0, 6).map(p => (
+            <button key={p.id} type="button" className="btn ghost" onClick={() => onSeatParty(p)}>{p.name}, {p.size}{p.size > seats ? " (larger than these tables)" : ""}</button>
+          ))}
+        </div>
+        <label className="f" style={{ marginTop: 18 }}>Or seat a walk-in</label>
+      </>}
       <label className="f" htmlFor="wn">Name (optional)</label>
       <input id="wn" className="in" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="Walk-in" />
       <label className="f">Party size</label>
-      <Chips options={[1, 2, 3, 4, 5, 6, 7, 8]} value={size} onChange={setSize} />
+      <Chips options={sizes} value={size} onChange={setSize} />
+      {tooBig && <div className="notes" style={{ marginTop: 10 }}>
+        That's more than {seats} seats.{canCombine ? " Push more tables together?" : ""}
+        {canCombine && <button type="button" className="btn ghost block" style={{ marginTop: 8 }} onClick={() => onCombine(size, name)}>Combine with more tables</button>}
+      </div>}
       <div className="foot">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn primary" onClick={() => onSeat(size, name)}>Seat at table {table.label}</button>
+        <button className="btn primary" onClick={() => onSeat(size, name)}>Seat at table{tables.length > 1 ? "s" : ""} {labels}</button>
       </div>
     </Sheet>
   );

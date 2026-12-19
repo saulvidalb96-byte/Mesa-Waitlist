@@ -321,13 +321,14 @@ export function Legend() {
 }
 
 /* ---------- choose a table when seating ---------- */
-export function TablePicker({ title, size, tables, info, suggested, rooms, onPick, onClose, canCombine, preset }: {
+export function TablePicker({ title, size, tables, info, suggested, rooms, onPick, onClose, canCombine, preset, actionLabel }: {
   title: string; size: number; tables: DiningTable[]; info: Record<string, TableInfo>;
   suggested?: string | null; rooms?: string[];
   onPick: (tableIds: string[]) => void;      // [] = no table; first is the main table
   onClose: () => void;
   canCombine?: boolean;                       // database supports joined tables
   preset?: string[];                          // start in combine mode with these picked
+  actionLabel?: (labels: string) => string;   // button text once 2+ tables are picked
 }) {
   const seatable = tables.filter(isSeatable);
   const [combine, setCombine] = useState(Boolean(preset?.length));
@@ -353,7 +354,7 @@ export function TablePicker({ title, size, tables, info, suggested, rooms, onPic
           <span className="small">{combine ? "Tap each table you're pushing together." : size > biggest ? `No single table fits ${size}. Combine tables instead.` : ""}</span>
         </div>
       )}
-      {!combine && <p className="small" style={{ marginTop: -6 }}>Tables that fit a party of {size} are outlined in green.</p>}
+      {!combine && size > 0 && <p className="small" style={{ marginTop: -6 }}>Tables that fit a party of {size} are outlined in green.</p>}
       {groups.map(g => (
         <div key={g.room}>
           {groups.length > 1 && <label className="f">{g.room}</label>}
@@ -375,9 +376,9 @@ export function TablePicker({ title, size, tables, info, suggested, rooms, onPic
       ))}
       {combine ? (
         <div className="combine-foot">
-          <p className="small">{picked.length ? <>Tables {labels}: <b className={seats < size ? "short" : ""}>{seats} seats</b> for {size} guests</> : "No tables picked yet."}</p>
+          <p className="small">{picked.length ? <>Tables {labels}: <b className={size && seats < size ? "short" : ""}>{seats} seats</b>{size ? ` for ${size} guests` : ""}</> : "No tables picked yet."}</p>
           <button className="btn primary block" disabled={picked.length < 2} onClick={() => onPick(picked)}>
-            {picked.length < 2 ? "Pick at least 2 tables" : `Seat at tables ${labels}`}
+            {picked.length < 2 ? "Pick at least 2 tables" : actionLabel ? actionLabel(labels) : `Seat at tables ${labels}`}
           </button>
         </div>
       ) : (
