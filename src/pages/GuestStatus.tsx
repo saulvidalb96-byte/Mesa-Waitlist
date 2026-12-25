@@ -1,3 +1,4 @@
+import { notifyStaff } from "../lib/api";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { BrandHero } from "../components/BrandHero";
@@ -39,6 +40,7 @@ export default function GuestStatus() {
   async function leave() {
     setLeaving(true);
     await supabase.rpc("guest_cancel", { p_token: token });
+    notifyStaff("cancel_party", token);
     await load();
     setLeaving(false); setConfirm(false);
   }

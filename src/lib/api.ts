@@ -46,3 +46,14 @@ export const addStaff = (businessId: string, email: string, password: string, ro
     method: "POST",
     body: JSON.stringify({ businessId, email, password, role }),
   });
+
+export const sendPushTest = (businessId: string) =>
+  call<{ devices: number; sent: number }>("push-test", { method: "POST", body: JSON.stringify({ businessId }) });
+
+/** Guest pages: tell staff devices something happened. Fire and forget; never blocks the guest. */
+export function notifyStaff(kind: "join" | "book" | "cancel_party" | "cancel_res" | "feedback", token: string) {
+  try {
+    fetch("/api/notify", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, token }) })
+      .catch(() => undefined);
+  } catch { /* ignore */ }
+}

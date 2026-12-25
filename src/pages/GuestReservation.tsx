@@ -1,3 +1,4 @@
+import { notifyStaff } from "../lib/api";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { BrandHero } from "../components/BrandHero";
@@ -29,6 +30,7 @@ export default function GuestReservation() {
   async function cancel() {
     setBusy(true);
     await supabase.rpc("guest_cancel_reservation", { p_token: token });
+    notifyStaff("cancel_res", token);
     await load(); setBusy(false); setConfirm(false);
   }
 

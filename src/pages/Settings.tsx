@@ -10,6 +10,8 @@ import { DEFAULT_REVIEW_SMS } from "../components/party";
 import { Chips, Sheet, useToast } from "../components/ui";
 import { BrandHero } from "../components/BrandHero";
 import { uploadBrandImage } from "../lib/branding";
+import { ALL_KINDS, type AlertKind, currentSubscription, disablePush, enablePush, isIOS, pushSupport, saveKinds, savedKinds } from "../lib/push";
+import { sendPushTest } from "../lib/api";
 
 export default function Settings() {
   const { business, role, memberships, switchTo, reload, session } = useBiz();
@@ -131,6 +133,8 @@ export default function Settings() {
           {qr && <a className="btn ghost block" href={qr} download={`${business.slug}-waitlist-qr.png`}>Download QR code</a>}
         </div>
       )}
+
+      <NotificationSettings business={business} />
 
       {isManager && <BrandingSettings business={business} onSaved={reload} />}
 
@@ -650,5 +654,73 @@ function EventSheet({ business, ev, today, onClose, onSaved }: {
           : <button type="button" className="linkish" style={{ marginTop: 12 }} onClick={() => setConfirmDel(true)}>Delete this event</button>)}
       </form>
     </Sheet>
+  );
+}
+
+/* ---------- push notifications on this device ---------- */
+const KIND_LABEL: Record<AlertKind, string> = { join: "Guest checks in", book: "New online reservation", cancel: "Guest cancels", feedback: "Guest feedback" };
+
+function NotificationSettings({ business }: { business: Business }) {
+  const toast = useToast();
+  const support = pushSupport();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [kinds, setKinds] = useState<AlertKind[]>(savedKinds());
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { currentSubscription().then(s => setOn(Boolean(s) && Notification.permission === "granted")); }, []);
+
+  async function turnOn() {
+    setBusy(true);
+    try { await enablePush(business.id, kinds.length ? kinds : ALL_KINDS); setOn(true); toast("Notifications are on for this device"); await test(true); }
+    catch (e) { toast(e instanceof Error ? e.message : "Couldn't turn on notifications."); }
+    setBusy(false);
+  }
+  async function turnOff() {
+    setBusy(true);
+    try { await disablePush(); setOn(false); toast("Notifications are off for this device"); }
+    catch (e) { toast(e instanceof Error ? e.message : "Couldn't turn them off."); }
+    setBusy(false);
+  }
+  async function test(quiet = false) {
+    try { await sendPushTest(business.id); if (!quiet) toast("Test sent. It should pop up in a few seconds."); }
+    catch (e) { if (!quiet) toast(e instanceof Error ? e.message : "Couldn't send a test."); }
+  }
+  async function toggleKind(k: AlertKind) {
+    const next = kinds.includes(k) ? kinds.filter(x => x !== k) : [...kinds, k];
+    setKinds(next);
+    if (on) { try { await saveKinds(business.id, next); } catch (e) { toast(e instanceof Error ? e.message : "Couldn't save that."); } }
+  }
+
+  return (
+    <div className="card">
+      <h3>Notifications on this device</h3>
+      {support === "ios-install" ? <>
+        <p className="small">On {/iPhone/.test(navigator.userAgent) ? "iPhone" : "iPad"}, alerts only work from the Mesa app on your Home Screen:</p>
+        <ol className="small steps-list">
+          <li>Open this page in <b>Safari</b>.</li>
+          <li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</li>
+          <li>Open Mesa from the new Home Screen icon, sign in, and come back here.</li>
+        </ol>
+      </> : support === "unsupported" ? (
+        <p className="small">This browser can't show notifications. Try Chrome, Edge or Safari{isIOS() ? " (from the Home Screen app)" : ""}.</p>
+      ) : <>
+        <p className="small">Get an alert on this {/Mobi|iPhone|Android/.test(navigator.userAgent) ? "phone" : "device"} when something happens, even when Mesa is closed. Each phone or tablet is set up on its own.</p>
+        <label className="f">Alert me when</label>
+        <div className="chips">
+          {ALL_KINDS.map(k => (
+            <button type="button" key={k} className={`chip ${kinds.includes(k) ? "on" : ""}`} aria-pressed={kinds.includes(k)} onClick={() => toggleKind(k)}>{KIND_LABEL[k]}</button>
+          ))}
+        </div>
+        {on === null ? null : on ? (
+          <div className="foot" style={{ marginTop: 14 }}>
+            <button type="button" className="btn ghost" disabled={busy} onClick={turnOff}>Turn off</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => test()}>Send a test</button>
+          </div>
+        ) : (
+          <button type="button" className="btn primary block" style={{ marginTop: 14 }} disabled={busy || kinds.length === 0} onClick={turnOn}>
+            {busy ? "Turning on…" : "Turn on notifications"}
+          </button>
+        )}
+      </>}
+    </div>
   );
 }

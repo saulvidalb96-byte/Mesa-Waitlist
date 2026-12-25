@@ -1,3 +1,4 @@
+import { notifyStaff } from "../lib/api";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BrandHero } from "../components/BrandHero";
@@ -95,6 +96,7 @@ export default function GuestReserve() {
       if (/filled up|not available/i.test(error.message)) supabase.rpc("get_booking_slots", slotArgs()).then(({ data: d }) => { setSlots((d as Slot[]) || []); setSlot(null); });
       return;
     }
+    notifyStaff("book", data as string);
     nav(`/r/${data}`, { replace: true });
   }
 

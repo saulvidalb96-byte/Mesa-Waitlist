@@ -1,3 +1,4 @@
+import { notifyStaff } from "../lib/api";
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { BrandHero } from "../components/BrandHero";
@@ -37,6 +38,7 @@ export default function GuestJoin() {
     const { data, error } = await supabase.rpc("guest_join", { p_slug: slug, p_name: name.trim(), p_phone: p, p_size: size });
     setBusy(false);
     if (error) return setErr(friendlyError(error));
+    notifyStaff("join", data as string);
     nav(`/s/${data}`, { replace: true });
   }
 

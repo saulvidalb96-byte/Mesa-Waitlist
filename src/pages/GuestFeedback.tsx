@@ -1,3 +1,4 @@
+import { notifyStaff } from "../lib/api";
 import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { BrandHero } from "../components/BrandHero";
@@ -39,6 +40,7 @@ export default function GuestFeedback() {
     const { error } = await supabase.rpc("submit_feedback", { p_token: token, p_rating: rating, p_comment: comment });
     setBusy(false);
     if (error) return setErr("Couldn't send that. Check your connection and try again.");
+    notifyStaff("feedback", token);
     setDone(true);
     if (info?.google_url) setCount(4);   // every guest, whatever they rated
   }
