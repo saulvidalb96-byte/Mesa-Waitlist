@@ -196,7 +196,10 @@ export default function Board() {
             <h1>{business.name}</h1>
             <small>{new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</small>
           </div>
-          <Link to="/settings" className="icon-btn" aria-label="Settings">⚙︎</Link>
+          <div className="top-links">
+            {isManager && <Link to="/insights" className="top-link">Insights</Link>}
+            <Link to="/settings" className="icon-btn" aria-label="Settings">⚙︎</Link>
+          </div>
         </div>
         <div className="stats">
           <div className="stat"><b>{active.length}</b><span>{active.length === 1 ? "party" : "parties"} waiting</span></div>
